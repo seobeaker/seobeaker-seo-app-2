@@ -50,6 +50,15 @@ endpoint and confirm it.
 | **AI engines** | Two checkboxes with logos: **Google AI Overviews**, **ChatGPT** (both on by default) | ChatGPT is greyed out with a "US only" tooltip when the country isn't the US. At least one must be on. |
 | **Results** | Fixed at 15 | The backend asks for 15, sorted by AI search volume. |
 
+**When the brand name and domain differ** (e.g. `cba.com.au` = "CommBank",
+`mybrandhq.com` = "MyBrand"): nothing breaks, because the two are used for
+different checks (domain → links, name → mentions and Branded/Discovery). You
+just correct the prefilled name, and add other names people use in **Aliases**
+("Commonwealth Bank", "CBA"). The app **remembers the brand name and aliases per
+domain**, so you only fix it once. If the domain is cited in several answers but
+the name never matches, the app shows a hint: "Your brand name may be wrong, check
+it or add an alias."
+
 Below the inputs: **Run** button showing the estimated cost ("Run · ~$0.12"),
 and the header shows today's spend vs the daily cap.
 
