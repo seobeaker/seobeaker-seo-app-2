@@ -216,7 +216,13 @@ seo-app-1's `Sparkline.tsx`).
 - Copy table (tab separated, pastes into Excel/Sheets) and CSV export, as in
   seo-app-1.
 - Refresh button (bypasses the cache, shows the cost).
-- Recent searches (last 10, from the backend) to re-open past results for free.
+- **Past searches** panel (button in the header): every search you've run, newest
+  first, with date, domain/brand, country, engines and headline numbers
+  (AI volume, citation rate). Search it by brand, filter by country. Click one
+  to reopen it exactly as it was, for free. Delete removes one. Saved runs are
+  kept forever; the 7-day cache only decides whether a *new* Run calls the API.
+- **Compare with an earlier run** of the same brand: shows which prompts are new
+  or dropped, and how citation rate and AI volume changed.
 
 **Components:** `SearchBar`, `CountryPicker`, `EnginePicker`, `SummaryCards`,
 `MentionsTable`, `MentionDrawer`, `StatusChip`, `EngineBadge`, `Sparkline`,
@@ -249,7 +255,9 @@ pydantic-settings, stdlib `sqlite3`. Copied and trimmed from seo-app-1.
 | GET | `/api/markets` | Countries + languages, each flagged with the engines it supports |
 | POST | `/api/estimate` | Cost of a search before running it |
 | POST | `/api/mentions` | Run a search; body `{query, query_type, brand_name, brand_domain, aliases, location_code, language_code, engines[], refresh}` |
-| GET | `/api/searches`, `/api/searches/{id}` | Recent searches and their saved results |
+| GET | `/api/searches?q=&country=` | All past searches (summary rows) |
+| GET/DELETE | `/api/searches/{id}` | Reopen a past search exactly as saved / delete it |
+| GET | `/api/searches/{id}/compare/{other_id}` | New / dropped prompts and KPI changes between two runs |
 | POST | `/api/history` | Monthly mentions + AI search volume for the same inputs (Historical toggle) |
 | GET | `/api/usage` | Today's spend vs cap |
 
