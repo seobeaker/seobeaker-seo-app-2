@@ -156,6 +156,25 @@ Note: this card counts review sites and forums (G2, Reddit, Forbes) on purpose,
 because those are the places to get featured. The ignore list in 4.3 only
 applies to the *competitors* list, so G2 is never shown as a competitor.
 
+### 4.6 Current vs Historical toggle
+A toggle above the results: **Current | Historical**.
+
+- **Current** (default): the 15 prompts and summary cards above, from
+  `search_mentions/live`.
+- **Historical:** a month-by-month view for the same brand, country and engines,
+  from `POST ai_optimization/llm_mentions/historical/live`. Data goes back to
+  **August 2025**. Shows:
+  - a line chart of **mentions** and **AI search volume** per month, one line per
+    engine;
+  - a month table with the change vs the previous month (↑/↓ %);
+  - a "since" picker (default: all months available).
+- The historical call is made **only when you switch to Historical** (~$0.12,
+  then cached 7 days), so a normal search stays at ~$0.115.
+- Note: "live" in DataForSEO's endpoint names means "answer comes back
+  immediately", not "asks ChatGPT right now". Both views read DataForSEO's
+  database of collected AI answers. Asking ChatGPT a fresh prompt in real time
+  is a different API (LLM Responses) and is listed under "Later".
+
 ---
 
 ## 5. Frontend plan
@@ -231,6 +250,7 @@ pydantic-settings, stdlib `sqlite3`. Copied and trimmed from seo-app-1.
 | POST | `/api/estimate` | Cost of a search before running it |
 | POST | `/api/mentions` | Run a search; body `{query, query_type, brand_name, brand_domain, aliases, location_code, language_code, engines[], refresh}` |
 | GET | `/api/searches`, `/api/searches/{id}` | Recent searches and their saved results |
+| POST | `/api/history` | Monthly mentions + AI search volume for the same inputs (Historical toggle) |
 | GET | `/api/usage` | Today's spend vs cap |
 
 **`/api/mentions` response (per prompt):**
@@ -269,6 +289,7 @@ pytest with the mock fixtures:
 - Branded vs Discovery on tricky cases ("notion" inside "notional", possessives,
   aliases, brand only in the sources).
 - Link status for each of the four cases, including subdomains.
+- History: request uses the same target/platform/location; month deltas.
 - Summary cards: volume total, citation rate maths, top cited domains (own
   domain excluded, each domain counted once per answer).
 - Co-mentions: own brand excluded, ignore list applied, Google uses domains.
@@ -302,7 +323,8 @@ Frontend: vitest for the filter/format helpers (as in seo-app-1).
 
 ## 11. Later (not v1)
 
-- History tab: monthly mentions since August 2025 (`historical/live`, ~$0.12).
+- Real-time check: ask ChatGPT / Gemini / Perplexity a prompt right now
+  (LLM Responses API) to see today's answer.
 - Your most-cited pages and top cited domains (`top_mentioned_pages`,
   `top_mentioned_domains`, ~$0.11 each).
 - Compare against named competitors (`multi_target_metrics`).
