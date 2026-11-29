@@ -142,6 +142,20 @@ and the cited URL(s).
 - The summary splits total AI search volume by engine, so you can see where the
   demand is.
 
+### 4.5 Summary cards (top of the page, before the 15 rows)
+Computed from the same 15 records, so free:
+
+| Card | Rule |
+|---|---|
+| **Total AI search volume** | sum of `ai_search_volume` across the 15 prompts, with a small Google / ChatGPT split |
+| **Citation rate** | % of the 15 answers where your domain is in `sources`/`search_results` (Linked), vs % where you are only named in text (Unlinked). Shown as one bar: Linked · Unlinked · Neither |
+| **Top cited source domains** | count of every third-party domain in `sources` across the 15 answers (your own domain excluded), top 5–8, e.g. "g2.com · 9 answers, reddit.com · 7, forbes.com · 4". Tells you where to get featured to influence AI answers. Click one to filter the table to answers citing it |
+| **Branded vs Discovery** | count of each (from 4.1) |
+
+Note: this card counts review sites and forums (G2, Reddit, Forbes) on purpose,
+because those are the places to get featured. The ignore list in 4.3 only
+applies to the *competitors* list, so G2 is never shown as a competitor.
+
 ---
 
 ## 5. Frontend plan
@@ -159,8 +173,9 @@ seo-app-1's `Sparkline.tsx`).
 │ Country [Australia ▾]  Engines [x] Google AIO  [ ] ChatGPT (US)  │
 │                                              [ Run · ~$0.12 ]    │
 ├ Summary cards ──────────────────────────────────────────────────┤
-│ Prompts 15 | Branded 4 · Discovery 11 | Linked 6 · Unlinked 7    │
-│ AI volume: Google 48k · ChatGPT 12k | Top rivals: Asana, Monday  │
+│ AI volume 60k     | Citation rate 40%   | Top cited sources      │
+│ Google 48k·GPT 12k| Linked 6 · Text 7   | g2 9 · reddit 7 · ...  │
+│ Branded 4 · Discovery 11                | Top rivals: Asana, ... │
 ├ Results table (15 rows) ────────────────────────────────────────┤
 │ # | Prompt | Engine | Type | Link status | Rank | Alongside | Vol│
 ├ Row detail drawer (click a row) ────────────────────────────────┤
@@ -223,7 +238,9 @@ pydantic-settings, stdlib `sqlite3`. Copied and trimmed from seo-app-1.
 first_seen, last_seen, prompt_type: "branded"|"discovery", link_status:
 "linked"|"unlinked"|"linked_not_named"|"unknown", best_source_rank, your_urls[],
 co_mentioned_brands[], co_cited_domains[], sources[]}` plus a `summary` block
-`{total, branded, discovery, linked, unlinked, volume_by_engine, top_competitors[]}`
+`{total, total_ai_search_volume, volume_by_engine, citation_rate, linked, unlinked,
+neither, branded, discovery, top_cited_domains[{domain, answers, ai_search_volume}],
+top_competitors[]}`
 and `{cost, cached, fetched_at}`.
 
 **Validation:** at least one engine; ChatGPT only allowed with US/English (the
@@ -252,6 +269,8 @@ pytest with the mock fixtures:
 - Branded vs Discovery on tricky cases ("notion" inside "notional", possessives,
   aliases, brand only in the sources).
 - Link status for each of the four cases, including subdomains.
+- Summary cards: volume total, citation rate maths, top cited domains (own
+  domain excluded, each domain counted once per answer).
 - Co-mentions: own brand excluded, ignore list applied, Google uses domains.
 - Request builder: platform omitted for both engines, ChatGPT rejected outside
   the US, limit 15, order by volume.
