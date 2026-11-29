@@ -1,231 +1,281 @@
 # AI Brand Visibility Tracker — Plan
 
-A personal tool that shows how a brand appears inside AI answers (Google AI
-Overviews and ChatGPT), powered by the DataForSEO **AI Optimization API → LLM
-Mentions**. Single user, self-hosted, same stack and conventions as seo-app-1.
+Type a **domain** or **brand keyword**, pick a **country** and the **AI engines**
+to include, and get up to **15 AI prompts** that mention you, each tagged with
+what matters to a marketer: was it a **Branded** or **Discovery** prompt, did the
+AI **link** to you or only name you, **who else** it mentioned, which **engine**
+it came from, and how much **AI search volume** it has.
 
-## Goals
+Powered by the DataForSEO **AI Optimization API → LLM Mentions**. Single user,
+self-hosted, same stack and conventions as seo-app-1.
 
-- Enter a **domain** (e.g. `example.com`) or a **brand keyword** (e.g. `Example`),
-  pick a platform (Google AI Overview, ChatGPT, or both) and a market.
-- See the **top 15 AI prompts** that mention it, ranked by AI search volume, each
-  with the answer, the sources the AI cited, and whether *your* site was one of them.
-- See **visibility analytics**: total mentions and AI search volume, split by
-  platform, plus a monthly trend.
-- See **citation insights**: which of your pages get cited, which other domains
-  get cited for the same prompts, and which brands are named alongside yours.
-- Never surprise you with cost: estimate before a run, daily spend cap, SQLite
-  cache, mock mode. Same rules as seo-app-1.
+---
 
-## How the data works (what I verified in the docs)
+## 1. What the data gives us (verified in the DataForSEO docs)
 
-DataForSEO keeps a database of AI answers. Each record is one **prompt**
-(`question`) on one **platform** (`google` = AI Overview, model
-`google_ai_overview`; `chat_gpt`) with the `answer` text (markdown), the
-`sources` it cited (`domain`, `url`, `title`, `rank`/`position`, `snippet`,
-`publication_date`), an `ai_search_volume` and 12 `monthly_searches`, and
-`first_response_at` / `last_response_at`. ChatGPT records also carry
-`search_results`, `brand_entities` (brands named in the answer, with
-`category`) and `fan_out_queries`.
+DataForSEO keeps a database of 280M+ real AI prompts and answers. One call to
+`POST ai_optimization/llm_mentions/search_mentions/live` returns matching
+records. Each record has:
 
-A **target** is up to 10 entities, each one of:
-- `{"domain": "example.com", "search_scope": ["any"|"sources"|"search_results"], "include_subdomains": true}`
-  (no `https://` or `www.`; `search_results` is ChatGPT only)
-- `{"keyword": "example", "search_scope": ["any"|"question"|"answer"|"brand_entities"|"fan_out_queries"], "match_type": "word_match"|"partial_match"}`
-- `{"url": "https://example.com/page", "include_subpaths": true}` (newer endpoints only)
-
-Each entity can be `search_filter: "include"` (default) or `"exclude"`.
-Location/language default to US / English (`location_code` 2840, `en`).
-**ChatGPT data is US/English only.** Google AI Overview data covers about 92
-locations (per the `locations_and_languages` docs); Australia is not named on the
-pages I could read, so the first thing the build does is call that free endpoint
-and confirm 2036 / English is there. If it is, **Australia (Google AI Overview) is
-the default market**, with US for ChatGPT.
-
-**History:** the database goes back to **August 2025**. `historical/live` gives
-monthly mentions and AI search volume; `timeseries_delta` and
-`timeseries_new_lost` give changes by day, week or month. Each prompt record
-also has 12 `monthly_searches` and `first_response_at`/`last_response_at`.
-All endpoints are Live (answer in the same response).
-
-DataForSEO released a second generation of these endpoints; the old ones still
-work but are labelled "replaced". **We build on the new ones.**
-
-## DataForSEO endpoints used
-
-| Purpose | Endpoint (POST, live) | Notes |
+| Field | Meaning | Engines |
 |---|---|---|
-| **Top 15 prompts** | `ai_optimization/llm_mentions/search_mentions/live` | `target` = the domain or keyword, `order_by: ["ai_search_volume,desc"]`, `limit: 15`, optional `platform`, `filters` (up to 8). Replaces legacy `search/live`. |
-| **Visibility totals** | `ai_optimization/llm_mentions/target_metrics/live` | Returns `aggregated_metrics` grouped by `total`, `platform`, `location`, `language`, `sources_domain`, `search_results_domain`, `brand_entities_title`, `brand_entities_category`; each with `mentions` + `ai_search_volume`. `internal_list_limit` up to 10. Replaces `aggregated_metrics/live`. |
-| **Historic trend** | `ai_optimization/llm_mentions/historical/live` | Monthly `mentions` + `ai_search_volume` per `year`/`month`, back to August 2025. |
-| *Optional:* new vs lost | `ai_optimization/llm_mentions/timeseries_new_lost/live` | `new_mentions` / `lost_mentions` per day/week/month. Off by default (extra $0.10). |
-| **Your cited pages** | `ai_optimization/llm_mentions/top_mentioned_pages/live` | Target = your domain, `links_scope: "sources"`, `limit: 10`. Which of your URLs AI cites, with mentions + AI search volume. |
-| **Competing cited domains** | `ai_optimization/llm_mentions/top_mentioned_domains/live` | Target = your brand keyword, `limit: 10`. Domains AI cites for prompts about you. |
-| Market list | `ai_optimization/llm_mentions/locations_and_languages` | Free lookup, stored in SQLite (30 day refresh). |
-| *Phase 2:* competitor compare | `ai_optimization/llm_mentions/multi_target_metrics/live` | You vs up to N competitors side by side. |
+| `platform`, `model_name` | `google` (`google_ai_overview`) or `chat_gpt` | both |
+| `question` | the prompt the user asked | both |
+| `answer` | the AI answer, markdown | both |
+| `sources[]` | links the AI cited: `domain`, `url`, `title`, `rank`, `snippet` | both |
+| `search_results[]` | web results ChatGPT pulled: `domain`, `url`, `title`, `position` | ChatGPT only |
+| `brand_entities[]` | brands named in the answer: `title`, `category` | ChatGPT only |
+| `ai_search_volume`, `monthly_searches[]` | estimated AI demand + 12-month history | both |
+| `first_response_at`, `last_response_at` | when the answer was first / last seen | both |
 
-Before coding, each request/response shape gets confirmed against the live docs
-with one real call per endpoint, saved as the mock fixture. The docs have a few
-inconsistencies (default platform, `rank` vs `position` on sources, internal list
-limits), so the client reads both spellings defensively.
+**Engines available:** Google AI Overviews and ChatGPT. Those are the only two
+LLM Mentions has today. **ChatGPT is US / English only.** Google AI Overviews
+covers about 92 locations. Australia is not named on the docs pages I could
+read, so step 1 of the build is to call the free `locations_and_languages`
+endpoint and confirm it.
 
-## Inputs
+**Price:** $0.10 per request + $0.001 per row. One search of 15 prompts =
+**about $0.115**.
 
-- **Target type:** Domain or Brand keyword (toggle). Optional second field: when
-  you enter a domain you can also give the brand name, which unlocks the
-  "mentioned in the answer but not cited" signal (see below).
-- **Domain options:** include subdomains (on by default); scope = cited as a
-  source (default) / any.
-- **Keyword options:** match = whole word (default) / partial; scope = anywhere
-  (default) / prompt only / answer only / brand entities.
-- **Platform:** Both (default) / Google AI Overview / ChatGPT.
-- **Market:** country + language from the LLM Mentions list. US/English default
-  (only market with ChatGPT). ChatGPT option is disabled for other markets.
-- **Exclude words (optional):** drop prompts containing a word (e.g. "jobs",
-  "login"), sent as `filters` so we don't pay for rows we throw away.
+---
 
-## Screen 1: Top 15 prompts
+## 2. User inputs
 
-A table, one row per prompt, sorted by AI search volume:
-
-| Column | Source |
-|---|---|
-| # | rank in this list |
-| Prompt | `question` |
-| Platform | icon for Google AI Overview / ChatGPT |
-| AI search volume | `ai_search_volume` |
-| Trend | sparkline of `monthly_searches` |
-| Your status | **Cited** (your domain in `sources`) / **Mentioned** (brand named in answer or `brand_entities`, not cited) / both |
-| Your best source rank | lowest `rank` of your domain in `sources` (1 = first citation) |
-| Sources | count of `sources`; your share of them |
-| Other brands named | top `brand_entities` titles (ChatGPT) |
-| Last seen | `last_response_at` |
-
-Click a row to open a side panel with the full answer (rendered markdown, your
-brand highlighted), the full ordered source list (your URLs highlighted, with
-links), fan-out queries and brand entities.
-
-Toolbar: copy table (tab separated, pastes into Excel/Sheets), CSV export, and a
-"show 50" option for when 15 is not enough (one more call; costs more rows).
-
-## Screen 2: Visibility analytics
-
-- **KPI tiles:** total mentions, total AI search volume, % of the top 15 where
-  you are cited, average source rank when cited.
-- **By platform:** mentions and AI search volume, Google vs ChatGPT (bar).
-- **Historic trend:** monthly mentions and AI search volume since August 2025
-  (`historical/live`), one line per platform.
-- **Market split** (when "all markets" is chosen later): by `location`/`language`.
-
-## Screen 3: Citation insights
-
-- **Your most cited pages:** URL, mentions, AI search volume (top_mentioned_pages).
-- **Domains AI cites for prompts about you:** top 10 domains with mentions and
-  volume, your domain highlighted (top_mentioned_domains / `sources_domain`).
-  This is the "who else is winning the citation" list.
-- **Brands named alongside you:** `brand_entities_title` and category (ChatGPT).
-- **Cited vs mentioned gap:** prompts where you are named but not linked, the
-  quickest content/PR wins.
-
-## Saved brands and history
-
-- Save a target (domain + brand + market + platform) as a **tracked brand**.
-- Each run stores a **snapshot** (KPIs + the top 15). A history view shows how
-  KPIs and rank in the top 15 change across your own runs, independent of the
-  API's own trend data. No automatic schedule in v1; you press Refresh (a weekly
-  cron job is a small later add).
-
-## Cost estimates
-
-From the pricing page: **$0.10 per request + $0.001 per row returned** (Live).
-So the request fee dominates, not the rows. One full brand report:
-
-| Call | Rows | Cost |
+| Input | UI | Notes |
 |---|---|---|
-| search_mentions, limit 15 | 15 | $0.115 |
-| target_metrics | aggregates | ~$0.10 |
-| historical (Aug 2025 → now, ~16 months) | ~16 | ~$0.116 |
-| top_mentioned_pages, limit 10 | 10 | $0.11 |
-| top_mentioned_domains, limit 10 | 10 | $0.11 |
-| **Total** | | **≈ $0.55 per report** |
+| **Domain or brand** | One text box with a `Domain / Brand` toggle (auto-detected: anything with a dot and no spaces is a domain) | Domain is cleaned to `example.com` (no `https://`, `www.`, path). |
+| **Brand name** | Small text box, shown when the input is a domain, prefilled from the domain (`notion.so` → `Notion`), editable | Needed for the Branded/Discovery and Unlinked checks, which look for the *name*, not the domain. |
+| **Brand domain** | Small optional text box, shown when the input is a brand | Needed to tell Linked from Unlinked. Without it, link status shows "Unknown". |
+| **Country** | Searchable dropdown from `locations_and_languages`, default **Australia** (if confirmed), else US | Language is set automatically (English where available). |
+| **AI engines** | Two checkboxes with logos: **Google AI Overviews**, **ChatGPT** (both on by default) | ChatGPT is greyed out with a "US only" tooltip when the country isn't the US. At least one must be on. |
+| **Results** | Fixed at 15 | The backend asks for 15, sorted by AI search volume. |
 
-"Both platforms" is a single call when `platform` is omitted, so it costs the
-same. "Show 50 prompts" adds about $0.15. Cached repeats are free.
+Below the inputs: **Run** button showing the estimated cost ("Run · ~$0.12"),
+and the header shows today's spend vs the daily cap.
 
-To keep it cheaper, the report runs in two steps: **prompts + totals (~$0.22)**
-when you press Run, and citations + history (~$0.34) load when you open those
-tabs. The estimate is shown on each button. Like seo-app-1 the price model lives
-in `.env` and the real `cost` from each response is what gets logged.
+---
 
-DataForSEO may need AI Optimization activated or a minimum balance on your
-account. Check the dashboard.
+## 3. How the backend gets the 15 prompts
 
-## Caching
+One request per search:
 
-Same as seo-app-1: SQLite `api_cache`, key = SHA-256 of endpoint + request
-body. Default TTL **7 days** (AI answer data is refreshed more often than
-keyword data, so shorter than seo-app-1's 30). The Refresh button bypasses it.
-Each screen shows "data from <fetched_at>".
-
-## Daily spend cap
-
-Same as seo-app-1: every call's real `cost` goes into `api_calls`. Before a run,
-if today's spend plus the estimate would pass `DAILY_SPEND_CAP_USD` (default
-**$3.00**, about five full reports), the backend refuses with HTTP 402 and a clear message; nothing is
-called. The header shows "Today: $1.10 of $3.00".
-
-## Mock mode
-
-`DATAFORSEO_MOCK=true` serves bundled sample responses for every endpoint
-(fictional brand, both platforms, realistic sources), so the whole UI works with
-no credentials and no cost. pytest uses the same fixtures, plus tests for the
-cited/mentioned logic, cost estimate, cache hit, and the 402 cap.
-
-## Architecture and stack (reused from seo-app-1)
-
-```
-Browser (React SPA)
-   │  /api/*  (DataForSEO credentials never reach the browser)
-   ▼
-FastAPI backend ── httpx ──► api.dataforseo.com/v3/ai_optimization/llm_mentions/*
-   │
-   └── SQLite (data/app.db): cache, spend log, locations, tracked brands, snapshots
+```json
+POST /v3/ai_optimization/llm_mentions/search_mentions/live
+[{
+  "target": [
+    {"domain": "notion.so", "include_subdomains": true, "search_scope": ["any"]},
+    {"keyword": "notion", "match_type": "word_match", "search_scope": ["question", "answer", "brand_entities"]}
+  ],
+  "platform": "chat_gpt",          // omitted when both engines are ticked
+  "location_code": 2036,
+  "language_code": "en",
+  "order_by": ["ai_search_volume,desc"],
+  "limit": 15
+}]
 ```
 
-- **Backend:** Python 3.12, FastAPI, httpx (async, retry on 429/5xx), stdlib
-  `sqlite3`, pydantic-settings. Same `config.py`, `db.py`, `dataforseo.py`
-  (client with cache + cap) and `mock.py` layout, copied and trimmed from
+- **Domain input:** target = the domain (cited anywhere) **and** the brand name
+  (named in prompt or answer), so we catch both linked and unlinked mentions.
+- **Brand input:** target = the brand keyword; plus the brand domain if given.
+- **Both engines ticked:** `platform` is left out, so one call returns both.
+  Only one engine ticked: `platform` is set.
+- **To confirm on the first live call:** whether two target entities are
+  combined as OR (what we want). If DataForSEO treats them as AND, the backend
+  makes two calls (domain, brand), merges and de-duplicates by
+  platform + question, sorts by volume, and keeps the top 15. That doubles the
+  cost to ~$0.23, and the estimate would say so.
+
+---
+
+## 4. The four insights, and exactly how each is worked out
+
+All four come from the 15 records already returned, so they cost nothing extra.
+The backend computes them (`analysis.py`), so they are unit tested and the
+browser just displays them.
+
+### 4.1 Branded vs Discovery
+- **Branded:** the brand name appears in the `question`. Example: "Is Notion
+  worth it?" The person already knows you.
+- **Discovery:** the brand is *not* in the question but appears in the answer,
+  sources or brand entities. Example: "best project management apps". The AI
+  introduced you, which is high-value organic discovery.
+- Matching: case-insensitive, whole word, also matches the domain's name part
+  (`notion.so` → `notion`) and simple variants (spaces/hyphens removed, possessive
+  `'s`). You can add extra aliases (e.g. "Notion AI") in an "Aliases" field.
+
+### 4.2 Citation & link status
+For each prompt, one of:
+
+| Status | Rule | Meaning |
+|---|---|---|
+| **Linked** | your domain (or a subdomain) is in `sources` or `search_results` | the AI sent a clickable link |
+| **Unlinked mention** | brand named in `answer` or `brand_entities`, but your domain is not in `sources` / `search_results` | **outreach / SEO opportunity** |
+| **Linked, not named** | your domain is cited, but the name isn't in the answer text | your content is used as evidence |
+| **Unknown** | brand input with no brand domain given | can't check links |
+
+For linked prompts we also show **your best source rank** (1 = first citation)
+and the cited URL(s).
+
+### 4.3 Co-mentioned competitors
+- **ChatGPT:** other `brand_entities` titles in the same answer (excluding yours),
+  in the order they appear. Shown as "Mentioned alongside Asana, Monday.com, ClickUp".
+- **Google AI Overviews:** there are no `brand_entities`, so we use the **other
+  domains in `sources`** ("Cited alongside asana.com, monday.com"), excluding
+  generic sites (wikipedia.org, reddit.com, youtube.com, g2.com etc., on an
+  editable ignore list).
+- Across all 15 prompts, a "Top competitors" list counts how often each
+  appears, with the AI search volume of the prompts they share with you.
+
+### 4.4 Platform badges & volume
+- Each row gets a badge: **ChatGPT** or **Google AI Overview**.
+- `ai_search_volume` is shown as a number, with a 12-month sparkline from
+  `monthly_searches`.
+- The summary splits total AI search volume by engine, so you can see where the
+  demand is.
+
+---
+
+## 5. Frontend plan
+
+**Stack:** React + TypeScript + Vite + Tailwind CSS + TanStack Table (same as
+seo-app-1), `react-markdown` for answers, a tiny SVG sparkline (reuse
+seo-app-1's `Sparkline.tsx`).
+
+**Layout (one page):**
+
+```
+┌ Header: AI Brand Visibility · Today $0.23 of $3.00 · [Mock] badge ┐
+├ Search bar ─────────────────────────────────────────────────────┤
+│ [Domain|Brand] [ notion.so          ] Brand name [Notion ]       │
+│ Country [Australia ▾]  Engines [x] Google AIO  [ ] ChatGPT (US)  │
+│                                              [ Run · ~$0.12 ]    │
+├ Summary cards ──────────────────────────────────────────────────┤
+│ Prompts 15 | Branded 4 · Discovery 11 | Linked 6 · Unlinked 7    │
+│ AI volume: Google 48k · ChatGPT 12k | Top rivals: Asana, Monday  │
+├ Results table (15 rows) ────────────────────────────────────────┤
+│ # | Prompt | Engine | Type | Link status | Rank | Alongside | Vol│
+├ Row detail drawer (click a row) ────────────────────────────────┤
+│ Full answer (brand highlighted) · sources list (yours marked)    │
+│ · co-mentioned brands · first/last seen · copy outreach note     │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Table columns:** #, Prompt, Engine badge, **Branded / Discovery** chip,
+**Link status** chip (green Linked, amber Unlinked), best source rank,
+"Mentioned alongside" (first 3 + "+2"), AI search volume + sparkline, last seen.
+
+**Interactions:**
+- Quick filters above the table: All / Branded / Discovery, All / Linked /
+  Unlinked, and engine. These filter the 15 rows in the browser (free).
+- Sort by any column.
+- **Opportunities** shortcut: Discovery + Unlinked, sorted by volume. This is
+  the outreach list.
+- Copy table (tab separated, pastes into Excel/Sheets) and CSV export, as in
   seo-app-1.
-- **Frontend:** React + TypeScript + Vite + Tailwind CSS + TanStack Table, a
-  small markdown renderer for answers, a light chart lib for the trend.
-- **Run:** `docker compose up --build` → http://localhost:8081 (8081 so it can run
-  next to seo-app-1 on 8080). Two-terminal dev mode also works.
-- **VPS later:** same `docker-compose.prod.yml` + Caddyfile with Let's Encrypt
-  and basic auth as seo-app-1.
+- Refresh button (bypasses the cache, shows the cost).
+- Recent searches (last 10, from the backend) to re-open past results for free.
 
-## API (backend)
+**Components:** `SearchBar`, `CountryPicker`, `EnginePicker`, `SummaryCards`,
+`MentionsTable`, `MentionDrawer`, `StatusChip`, `EngineBadge`, `Sparkline`,
+`SpendMeter`. `api.ts` + `types.ts` mirror the backend schema.
+
+---
+
+## 6. Backend plan
+
+**Stack:** Python 3.12, FastAPI, httpx (async, retries on 429/5xx),
+pydantic-settings, stdlib `sqlite3`. Copied and trimmed from seo-app-1.
+
+**Modules:**
+
+| File | Job |
+|---|---|
+| `config.py` | Settings from `.env` (creds, mock, cap, cache TTL, prices, default country, competitor ignore list) |
+| `db.py` | SQLite: `api_cache`, `api_calls` (spend log), `locations`, `searches` (recent searches + results) |
+| `dataforseo.py` | Client: cache lookup → spend cap check → call → log real `cost` → cache. Same as seo-app-1. |
+| `mock.py` + `fixtures/` | Sample responses for a fictional brand on both engines |
+| `llm_mentions.py` | Builds the `search_mentions` request from the inputs (target entities, platform, location), handles the OR/AND fallback |
+| `analysis.py` | Pure functions: `classify_prompt` (Branded/Discovery), `link_status`, `co_mentions`, `summary` |
+| `main.py` | FastAPI routes |
+
+**API:**
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Status, mock mode |
-| GET | `/api/markets` | LLM Mentions locations/languages, flagged with ChatGPT support |
-| POST | `/api/estimate` | Estimated cost of a report |
-| POST | `/api/report` | Runs the report (prompts + metrics + trend + citations); `refresh` flag bypasses cache |
-| POST | `/api/prompts` | Prompts only, for "show 50" |
+| GET | `/api/markets` | Countries + languages, each flagged with the engines it supports |
+| POST | `/api/estimate` | Cost of a search before running it |
+| POST | `/api/mentions` | Run a search; body `{query, query_type, brand_name, brand_domain, aliases, location_code, language_code, engines[], refresh}` |
+| GET | `/api/searches`, `/api/searches/{id}` | Recent searches and their saved results |
 | GET | `/api/usage` | Today's spend vs cap |
-| GET/POST/DELETE | `/api/brands`, `/api/brands/{id}`, `/api/brands/{id}/snapshots` | Tracked brands and run history |
 
-## Build order
+**`/api/mentions` response (per prompt):**
+`{id, platform, model_name, question, answer, ai_search_volume, monthly_searches,
+first_seen, last_seen, prompt_type: "branded"|"discovery", link_status:
+"linked"|"unlinked"|"linked_not_named"|"unknown", best_source_rank, your_urls[],
+co_mentioned_brands[], co_cited_domains[], sources[]}` plus a `summary` block
+`{total, branded, discovery, linked, unlinked, volume_by_engine, top_competitors[]}`
+and `{cost, cached, fetched_at}`.
 
-1. Scaffold from seo-app-1 (config, db, client, cap, cache, Docker), mock fixtures.
-2. Top 15 prompts table + answer side panel (mock), then live check with real creds.
-3. Analytics and citation screens.
-4. Tracked brands + snapshots, CSV/copy export.
-5. README, DEPLOY.md, tests green.
+**Validation:** at least one engine; ChatGPT only allowed with US/English (the
+API would return nothing otherwise, and we don't want to pay for that); domain
+cleaned; brand name 1–250 chars.
 
-## Out of scope for v1
+---
 
-- Competitor comparison (multi_target_metrics), phase 2.
-- Scheduled weekly refresh and email alerts.
-- Live LLM querying (LLM Responses / LLM Scraper APIs) to test your own prompts.
-- Multi-user accounts.
+## 7. Cost, cache, spend cap, mock mode
+
+- **Cost:** ~$0.115 per search (15 rows), ~$0.23 if the OR fallback needs two
+  calls. Price model lives in `.env`; the real `cost` from each response is
+  logged.
+- **Cache:** SQLite, key = SHA-256 of endpoint + request body, **7 days**
+  default. Refresh bypasses it. Re-opening a recent search is free.
+- **Daily spend cap:** `DAILY_SPEND_CAP_USD=3.00`. If today's spend plus the
+  estimate would go over, the backend refuses with HTTP 402 and a clear message.
+- **Mock mode:** `DATAFORSEO_MOCK=true` runs the whole app on sample data with
+  no credentials and no cost.
+
+---
+
+## 8. Tests
+
+pytest with the mock fixtures:
+- Branded vs Discovery on tricky cases ("notion" inside "notional", possessives,
+  aliases, brand only in the sources).
+- Link status for each of the four cases, including subdomains.
+- Co-mentions: own brand excluded, ignore list applied, Google uses domains.
+- Request builder: platform omitted for both engines, ChatGPT rejected outside
+  the US, limit 15, order by volume.
+- Cache hit costs $0; spend cap returns 402.
+
+Frontend: vitest for the filter/format helpers (as in seo-app-1).
+
+---
+
+## 9. Running
+
+- `docker compose up --build` → http://localhost:8081 (8081 so it runs beside
+  seo-app-1 on 8080).
+- Dev: `uvicorn` on :8001 + `npm run dev` on :5174.
+- VPS later: same `docker-compose.prod.yml` + Caddy (HTTPS + basic auth) as
+  seo-app-1.
+
+---
+
+## 10. Build order
+
+1. Scaffold from seo-app-1; one live call to `locations_and_languages` (free) to
+   confirm Australia, and one `search_mentions` call (~$0.12) to confirm the
+   response shape and the OR behaviour. Save both as mock fixtures.
+2. Backend: request builder, `analysis.py`, `/api/mentions`, tests.
+3. Frontend: search bar, table, chips, summary cards, drawer.
+4. Filters, Opportunities view, export, recent searches.
+5. README, DEPLOY.md.
+
+## 11. Later (not v1)
+
+- History tab: monthly mentions since August 2025 (`historical/live`, ~$0.12).
+- Your most-cited pages and top cited domains (`top_mentioned_pages`,
+  `top_mentioned_domains`, ~$0.11 each).
+- Compare against named competitors (`multi_target_metrics`).
+- More than 15 prompts, scheduled weekly re-runs, alerts.
