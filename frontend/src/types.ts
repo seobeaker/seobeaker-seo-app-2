@@ -1,0 +1,135 @@
+export type Engine = "google" | "chat_gpt";
+export type LinkStatus = "linked" | "linked_not_named" | "unlinked" | "neither" | "unknown";
+export type PromptType = "branded" | "discovery";
+
+export interface Market {
+  location_code: number;
+  language_code: string;
+  location_name: string;
+  language_name: string;
+  country_iso_code: string | null;
+  platforms: Engine[];
+}
+
+export interface Source {
+  rank: number | null;
+  domain: string;
+  url: string | null;
+  title: string | null;
+  own: boolean;
+}
+
+export interface Row {
+  n: number;
+  platform: Engine;
+  model_name: string | null;
+  question: string;
+  answer: string;
+  ai_search_volume: number;
+  monthly_searches: { year: number; month: number; search_volume: number }[];
+  first_seen: string | null;
+  last_seen: string | null;
+  prompt_type: PromptType;
+  named_in_answer: boolean;
+  link_status: LinkStatus;
+  best_source_rank: number | null;
+  your_urls: string[];
+  co_mentioned_brands: string[];
+  co_cited_domains: string[];
+  sources: Source[];
+  search_results: Source[];
+  fan_out_queries: string[];
+}
+
+export interface Summary {
+  total: number;
+  total_ai_search_volume: number;
+  volume_by_engine: Partial<Record<Engine, number>>;
+  linked: number;
+  unlinked: number;
+  neither: number;
+  citation_rate: number | null;
+  branded: number;
+  discovery: number;
+  opportunities: number;
+  top_cited_domains: { domain: string; answers: number; ai_search_volume: number }[];
+  top_competitors: { name: string; answers: number; ai_search_volume: number }[];
+  brand_name_hint: boolean;
+}
+
+export interface SearchInput {
+  query: string;
+  query_type: "domain" | "brand";
+  brand_name: string;
+  brand_domain: string;
+  aliases: string[];
+  location_code: number;
+  language_code: string;
+  engines: Engine[];
+  refresh?: boolean;
+}
+
+export interface Params extends SearchInput {
+  domain: string;
+  brand: string;
+  location_name: string;
+  language_name: string;
+}
+
+export interface MentionsResult {
+  id: number;
+  created_at: string;
+  params: Params;
+  rows: Row[];
+  summary: Summary;
+  cost: number;
+  cached: boolean;
+  fetched_at: string | null;
+  saved_cost?: number;
+}
+
+export interface Estimate {
+  estimate_usd: number;
+  calls: number;
+  history_estimate_usd: number;
+}
+
+export interface HistoryResult {
+  months: { month: string; engines: Partial<Record<Engine, { mentions: number; ai_search_volume: number }>> }[];
+  engines: Engine[];
+  location_name: string;
+  cost: number;
+  cached: boolean;
+  fetched_at: string | null;
+}
+
+export interface PastSearch {
+  id: number;
+  created_at: string;
+  label: string;
+  domain: string | null;
+  brand: string | null;
+  location_code: number;
+  location_name: string;
+  language_code: string;
+  engines: Engine[];
+  total_volume: number;
+  citation_rate: number | null;
+  prompts: number;
+  cost: number;
+}
+
+export interface Compare {
+  newer: { id: number; created_at: string };
+  older: { id: number; created_at: string };
+  new_prompts: Row[];
+  dropped_prompts: Row[];
+  link_changes: { question: string; platform: Engine; from: LinkStatus; to: LinkStatus }[];
+  kpi_delta: Record<string, number | null>;
+}
+
+export interface Usage {
+  spent_today_usd: number;
+  spent_total_usd: number;
+  cap_usd: number;
+}

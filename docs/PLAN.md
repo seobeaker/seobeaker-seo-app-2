@@ -179,9 +179,10 @@ A toggle above the results: **Current | Historical**.
 
 ## 5. Frontend plan
 
-**Stack:** React + TypeScript + Vite + Tailwind CSS + TanStack Table (same as
-seo-app-1), `react-markdown` for answers, a tiny SVG sparkline (reuse
-seo-app-1's `Sparkline.tsx`).
+**Stack:** React + TypeScript + Vite (same as seo-app-1). Styling is plain CSS
+taken from the approved mock-up instead of Tailwind, and the table is a plain
+table (15 rows don't need TanStack). Answers use a tiny built-in markdown
+renderer that escapes HTML, so no extra dependency.
 
 **Layout (one page):**
 
@@ -313,7 +314,7 @@ Frontend: vitest for the filter/format helpers (as in seo-app-1).
 
 - `docker compose up --build` → http://localhost:8081 (8081 so it runs beside
   seo-app-1 on 8080).
-- Dev: `uvicorn` on :8001 + `npm run dev` on :5174.
+- Dev: `uvicorn` on :8001 + `npm run dev` on :5174 (Vite proxies `/api`).
 - VPS later: same `docker-compose.prod.yml` + Caddy (HTTPS + basic auth) as
   seo-app-1.
 

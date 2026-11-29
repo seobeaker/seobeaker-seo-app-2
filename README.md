@@ -1,5 +1,116 @@
 # AI Brand Visibility Tracker
 
-Shows the top AI prompts (Google AI Overview, ChatGPT) that mention a domain or
-brand, with visibility analytics and citation insights, using the DataForSEO
-LLM Mentions API. See [docs/PLAN.md](docs/PLAN.md). Planning stage, no app code yet.
+See how your brand shows up inside AI answers. Type a **domain** (or a brand name), pick a
+**country** and the **AI engines** (Google AI Overviews, ChatGPT), and get the top **15 AI prompts**
+that mention you, from the [DataForSEO](https://dataforseo.com/) LLM Mentions API. Each prompt is tagged:
+
+- **Branded** (your name is in the question) or **Discovery** (only the AI brought you up)
+- **Linked** (the AI cited your site), **Unlinked mention** (named, no link: an outreach opportunity) or **Linked, not named**
+- **Mentioned / cited alongside**: the competitors in the same answer
+- **Engine badge** and **AI search volume** with a 12‑month trend
+
+Above the table: total AI search volume, citation rate, Branded vs Discovery, and the third‑party
+sites AI cites most (where to get featured). There's also a **Historical** view (monthly mentions
+since August 2025) and **Past searches** (every search is saved; reopen or compare for free).
+
+![Screenshot (mock data)](docs/screenshot.png)
+
+- Backend: Python FastAPI + httpx + SQLite. Your DataForSEO credentials stay on the server.
+- Frontend: React + TypeScript + Vite.
+- Design and endpoint details: [docs/PLAN.md](docs/PLAN.md). VPS: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## 1. Set up your credentials
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and paste your DataForSEO **API** login and password (from
+https://app.dataforseo.com/api-access):
+
+```
+DATAFORSEO_LOGIN=you@example.com
+DATAFORSEO_PASSWORD=your-api-password
+DATAFORSEO_MOCK=false
+DAILY_SPEND_CAP_USD=3.0
+```
+
+To try it without spending anything, set `DATAFORSEO_MOCK=true`. The app then uses built‑in sample
+answers (a yellow "Mock mode" badge shows in the header). Whatever domain you type is swapped into
+the samples, so every feature works.
+
+## 2a. Run with Docker (simplest)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8081 (8081 so it can run next to seo-app-1 on 8080). Everything is saved in
+`./data/app.db`.
+
+## 2b. Run with two terminals (while developing)
+
+Needs Python 3.11+ and Node 20+.
+
+```bash
+# Terminal 1, the API
+cd backend
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8001
+```
+
+```bash
+# Terminal 2, the web app
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5174.
+
+## Using it
+
+- **Domain or brand**: type your domain and the app fills in the brand name (`cba.com.au` → "Cba").
+  Fix it if it's wrong ("CommBank") and add **aliases** ("CBA, Commonwealth Bank"). The app remembers
+  the name and aliases for that domain. The domain is used to check links, the name to check the
+  question and answer text, so they don't need to match.
+- **Country / engines**: ChatGPT data exists for the United States (English) only, so it is greyed
+  out elsewhere.
+- **Filters**: ★ Opportunities (Discovery + Unlinked), Branded/Discovery, Linked/Unlinked, engine.
+  Click a site in "Top cited source domains" to see the answers that cite it.
+- **Click a row** for the full answer (your brand highlighted), the sources (your site marked),
+  co‑mentioned brands and the follow‑up searches the AI ran.
+- **Copy table** (pastes into Excel/Sheets) and **Export CSV**.
+- **Historical**: press *Load history* (one call per engine, about $0.12 each, then cached).
+- **Past searches** (header button): reopen any earlier search for free, filter by brand or country,
+  compare the open search with an earlier run of the same brand (new/dropped prompts, link changes).
+
+## Cost
+
+DataForSEO charges **$0.10 per call + $0.001 per row**. One search = one call of 15 rows ≈
+**$0.115**. The estimate shows on the Run button, the real cost of every call is logged, and the
+header shows today's spend against `DAILY_SPEND_CAP_USD`. Repeats within `CACHE_TTL_DAYS` are free.
+
+**First real search, please check:** the app sends your domain and brand name in one call
+(`MENTIONS_TARGET_MODE=combined`). If DataForSEO only returns prompts containing *both*, you'll see
+mostly "Linked" rows and few or no "Unlinked mention" rows. In that case set
+`MENTIONS_TARGET_MODE=separate` (two calls merged, ≈ $0.23 a search).
+
+## Tests
+
+```bash
+cd backend && pip install -r requirements-dev.txt && pytest     # mock data, no API calls
+cd frontend && npm test
+```
+
+## Project layout
+
+```
+backend/   FastAPI app (app/), tests, Dockerfile
+  app/analysis.py   the Branded/Discovery, link status, co-mention and summary rules
+  app/services.py   DataForSEO requests, history, saved searches, compare
+  app/mock.py       sample responses for mock mode
+frontend/  React app (src/), Caddyfile(s), Dockerfile
+docs/      PLAN.md, DEPLOY.md
+```
