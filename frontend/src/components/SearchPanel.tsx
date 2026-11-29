@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { cleanDomain, ENGINES, guessBrand, looksLikeDomain, money } from "../lib/lib";
+import type { Engine, Market, SearchInput } from "../types";
+
+interface Props {
+  markets: Market[];
+  initial: SearchInput;
+  busy: boolean;
+  limit: number;
+  ttl: number;
+  onRun: (p: SearchInput) => void;
+}
+
+export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun }: Props) {
+  const [type, setType] = useState<"domain" | "brand">(initial.query_type);
+  const [query, setQuery] = useState(initial.query);
+  const [second, setSecond] = useState(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
+  const [aliases, setAliases] = useState(initial.aliases.join(", "));
+  const [market, setMarket] = useState(`${initial.location_code}|${initial.language_code}`);
+  const [engines, setEngines] = useState<Set<Engine>>(new Set(initial.engines));
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const edited = useRef(false);
+
+  // Reload the panel when a past search is opened.
+  useEffect(() => {
+    setType(initial.query_type);
+    setQuery(initial.query);
+    setSecond(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
+    setAliases(initial.aliases.join(", "));
+    setMarket(`${initial.location_code}|${initial.language_code}`);
+    setEngines(new Set(initial.engines));
+    edited.current = !!initial.brand_name;
+  }, [initial]);
+
+  const m = useMemo(() => markets.find((x) => `${x.location_code}|${x.language_code}` === market), [markets, market]);
+  const available = m?.platforms ?? ["google"];
+  const chosen = [...engines].filter((e) => available.includes(e)) as Engine[];
+
+  const input: SearchInput = {
+    query: query.trim(),
+    query_type: type,
+    brand_name: type === "domain" ? second.trim() : "",
+    brand_domain: type === "brand" ? second.trim() : "",
+    aliases: aliases.split(",").map((s) => s.trim()).filter(Boolean),
+    location_code: m?.location_code ?? 2840,
+    language_code: m?.language_code ?? "en",
+    engines: chosen,
+  };
+
+  // Prefill the brand name from a saved profile, or guess it from the domain.
+  useEffect(() => {
+    if (type !== "domain" || edited.current) return;
+    const d = cleanDomain(query);
+    if (!d.includes(".")) { setSecond(guessBrand(d)); return; }
+    setSecond(guessBrand(d));
+    const t = setTimeout(() => {
+      api.brandProfile(d).then((p) => {
+        if (edited.current) return;
+        if (!p.guessed) { setSecond(p.brand); setAliases(p.aliases.join(", ")); }
+      }).catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [query, type]);
+
+  const key = JSON.stringify(input);
+  useEffect(() => {
+    if (!input.query || !input.engines.length) { setEstimate(null); return; }
+    const t = setTimeout(() => api.estimate(input).then((e) => setEstimate(e.estimate_usd)).catch(() => setEstimate(null)), 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const switchType = (t: "domain" | "brand") => {
+    if (t === type) return;
+    // carry the values across: domain <-> brand
+    const q = query, s = second;
+    setType(t);
+    setQuery(s || (t === "brand" ? guessBrand(q) : ""));
+    setSecond(q);
+    edited.current = true;
+  };
+
+  const onQuery = (v: string) => {
+    setQuery(v);
+    if (type === "brand" && looksLikeDomain(v) && !second) {
+      // typed a domain into the brand box: switch for them
+      setType("domain");
+      edited.current = false;
+    }
+  };
+
+  const toggle = (e: Engine) => {
+    const n = new Set(engines);
+    n.has(e) ? n.delete(e) : n.add(e);
+    setEngines(n);
+  };
+
+  const canRun = !!input.query && chosen.length > 0 && !busy;
+  const submit = (ev: React.FormEvent) => { ev.preventDefault(); if (canRun) onRun(input); };
+
+  return (
+    <form className="panel search" aria-label="Search" onSubmit={submit}>
+      <div className="row">
+        <div className="field main-in">
+          <label htmlFor="q">Domain or brand</label>
+          <div className="combo">
+            <div className="seg" role="group" aria-label="Input type">
+              <button type="button" aria-pressed={type === "domain"} onClick={() => switchType("domain")}>Domain</button>
+              <button type="button" aria-pressed={type === "brand"} onClick={() => switchType("brand")}>Brand</button>
+            </div>
+            <input type="text" id="q" value={query} onChange={(e) => onQuery(e.target.value)}
+              placeholder={type === "domain" ? "e.g. cba.com.au" : "e.g. CommBank"} autoComplete="off" />
+          </div>
+        </div>
+        <div className="field f-sm">
+          <label htmlFor="second">{type === "domain" ? "Brand name (prefilled, editable)" : "Your domain (optional, for link status)"}</label>
+          <input type="text" id="second" value={second} placeholder={type === "domain" ? "e.g. CommBank" : "e.g. cba.com.au"}
+            onChange={(e) => { setSecond(e.target.value); edited.current = true; }} />
+        </div>
+        <div className="field f-sm">
+          <label htmlFor="aliases">Aliases (optional, comma separated)</label>
+          <input type="text" id="aliases" value={aliases} placeholder="e.g. CBA, Commonwealth Bank" onChange={(e) => setAliases(e.target.value)} />
+        </div>
+      </div>
+      <div className="row">
+        <div className="field" style={{ flex: "0 1 260px" }}>
+          <label htmlFor="country">Country</label>
+          <select id="country" value={market} onChange={(e) => setMarket(e.target.value)}>
+            {markets.map((x) => (
+              <option key={`${x.location_code}|${x.language_code}`} value={`${x.location_code}|${x.language_code}`}>
+                {x.location_name} · {x.language_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <span className="lbl">AI engines</span>
+          <div className="engines">
+            {(["google", "chat_gpt"] as Engine[]).map((e) => {
+              const ok = available.includes(e);
+              return (
+                <label key={e} className={"eng" + (ok ? "" : " off")} title={ok ? "" : "ChatGPT data is available for the United States (English) only"}>
+                  <input type="checkbox" checked={ok && engines.has(e)} disabled={!ok} onChange={() => toggle(e)} />
+                  <span className={"eb " + ENGINES[e].cls}>{ENGINES[e].icon}</span> {ENGINES[e].long}
+                  {e === "chat_gpt" && <small>{ok ? "US only" : "not available here"}</small>}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <span className="spacer" />
+        <button className="btn" type="submit" disabled={!canRun}>
+          {busy ? "Running…" : "Run"} {estimate != null && !busy && <span className="cost">~{money(estimate)}</span>}
+        </button>
+      </div>
+      <div className="hint">
+        {chosen.length
+          ? <>Showing up to <b>{limit} prompts</b>, sorted by AI search volume. Re-running the same search within {ttl} days is free (cached).</>
+          : <b>Pick at least one AI engine.</b>}
+      </div>
+    </form>
+  );
+}

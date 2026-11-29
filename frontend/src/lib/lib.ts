@@ -1,0 +1,108 @@
+import type { Engine, LinkStatus, Row } from "../types";
+
+export const ENGINES: Record<Engine, { name: string; long: string; cls: string; icon: string; color: string }> = {
+  google: { name: "Google AIO", long: "Google AI Overviews", cls: "goo", icon: "G", color: "var(--goo)" },
+  chat_gpt: { name: "ChatGPT", long: "ChatGPT", cls: "gpt", icon: "◎", color: "var(--gpt)" },
+};
+
+export const LINK: Record<LinkStatus, [string, string]> = {
+  linked: ["Linked", "c-linked"],
+  unlinked: ["Unlinked mention", "c-unlinked"],
+  linked_not_named: ["Linked, not named", "c-lnn"],
+  neither: ["Not linked or named", "c-neither"],
+  unknown: ["Unknown (add domain)", "c-neither"],
+};
+
+export const fmt = (n: number) =>
+  n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n);
+export const money = (n: number) => "$" + n.toFixed(n < 1 ? 3 : 2);
+
+export function cleanDomain(v: string): string {
+  let d = (v || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "");
+  d = d.split(/[/?#:]/)[0];
+  if (d.startsWith("www.")) d = d.slice(4);
+  return d.replace(/^\.+|\.+$/g, "");
+}
+export const looksLikeDomain = (v: string) => !/\s/.test(v.trim()) && v.replace(/^\.+|\.+$/g, "").includes(".");
+export function guessBrand(domain: string): string {
+  const n = cleanDomain(domain).split(".")[0];
+  return n ? n[0].toUpperCase() + n.slice(1) : "";
+}
+
+export function dateShort(s: string | null): string {
+  if (!s) return "—";
+  const d = new Date(s.replace(" +00:00", "Z").replace(" ", "T"));
+  return isNaN(d.getTime()) ? s.slice(0, 10) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+export function dateTime(s: string): string {
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Same matching rule as the backend: whole word, any of brand/aliases/domain name, spaces or hyphens optional. */
+export function brandRegex(brand: string, aliases: string[], domain: string): RegExp | null {
+  const terms = [brand, ...aliases].map((t) => t.trim()).filter(Boolean);
+  const stem = cleanDomain(domain).split(".")[0];
+  if (stem.length >= 3) terms.push(stem);
+  if (!terms.length) return null;
+  const parts = [...new Set(terms.map((t) => t.toLowerCase()))]
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.split(/[\s-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]?"));
+  return new RegExp(`(?<![\\w])(?:${parts.join("|")})(?:['’]s)?(?![\\w])`, "gi");
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Tiny, safe markdown: escapes everything, then bold, links, bullet lists, paragraphs; highlights the brand. */
+export function renderAnswer(md: string, rx: RegExp | null): string {
+  let h = esc(md || "");
+  h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  h = h.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  if (rx) h = h.replace(/(<[^>]+>)|([^<]+)/g, (_m, tag, text) => tag ?? text.replace(rx, (x: string) => `<mark>${x}</mark>`));
+  let out = "";
+  let inList = false;
+  for (const line of h.split("\n")) {
+    const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    if (li) {
+      if (!inList) { out += "<ul>"; inList = true; }
+      out += `<li>${li[1]}</li>`;
+    } else {
+      if (inList) { out += "</ul>"; inList = false; }
+      if (line.trim()) out += /^#{1,6}\s/.test(line) ? `<p><strong>${line.replace(/^#+\s*/, "")}</strong></p>` : `<p>${line}</p>`;
+    }
+  }
+  if (inList) out += "</ul>";
+  return out;
+}
+
+export type FilterKey = "opp" | "type:branded" | "type:discovery" | "link:linked" | "link:unlinked" | "eng:google" | "eng:chat_gpt";
+
+export function passes(r: Row, filters: Set<FilterKey>, src: string | null): boolean {
+  for (const f of filters) {
+    if (f === "opp" && !(r.prompt_type === "discovery" && r.link_status === "unlinked")) return false;
+    const [k, v] = f.split(":");
+    if (k === "type" && r.prompt_type !== v) return false;
+    if (k === "link" && !(v === "linked" ? r.link_status === "linked" || r.link_status === "linked_not_named" : r.link_status === v)) return false;
+    if (k === "eng" && r.platform !== v) return false;
+  }
+  if (src && !r.sources.some((s) => s.domain === src)) return false;
+  return true;
+}
+
+export function alongside(r: Row): { kind: string; items: string[] } {
+  return r.co_mentioned_brands.length
+    ? { kind: "Mentioned with", items: r.co_mentioned_brands }
+    : { kind: "Cited with", items: r.co_cited_domains };
+}
+
+const HEAD = ["#", "Prompt", "Engine", "Type", "Link status", "Your best rank", "Alongside", "AI search volume", "Last seen", "Your URLs"];
+function cells(r: Row): (string | number)[] {
+  return [r.n, r.question, ENGINES[r.platform].long, r.prompt_type, LINK[r.link_status][0], r.best_source_rank ?? "",
+    alongside(r).items.join(", "), r.ai_search_volume, (r.last_seen ?? "").slice(0, 10), r.your_urls.join(" ")];
+}
+export const toTSV = (rows: Row[]) => [HEAD, ...rows.map(cells)].map((c) => c.map((x) => String(x).replace(/[\t\n]/g, " ")).join("\t")).join("\n");
+export const toCSV = (rows: Row[]) =>
+  [HEAD, ...rows.map(cells)].map((c) => c.map((x) => {
+    const s = String(x);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }).join(",")).join("\n");
