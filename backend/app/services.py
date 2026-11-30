@@ -1,6 +1,7 @@
 """Business logic: markets list, the mentions search, history and run comparison."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -10,6 +11,8 @@ from . import analysis
 from .config import Settings
 from .dataforseo import DataForSEOClient, DataForSEOError
 from .db import Database, utcnow
+
+log = logging.getLogger(__name__)
 
 EP_LOCATIONS = "ai_optimization/llm_mentions/locations_and_languages"
 EP_SEARCH = "ai_optimization/llm_mentions/search_mentions/live"
@@ -29,6 +32,7 @@ class MentionsRequest(BaseModel):
     location_code: int
     language_code: str = "en"
     engines: list[Engine] = Field(default_factory=lambda: ["google", "chat_gpt"], min_length=1)
+    prompt_length: Literal["long", "short", "any"] = "long"
     refresh: bool = False
 
     @field_validator("aliases")
@@ -128,9 +132,25 @@ class MentionsService:
                 f"({m['language_name']}). ChatGPT data covers the United States in English only.", 400)
         return m
 
-    def tasks(self, req: MentionsRequest, r: dict) -> list[dict]:
+    def length_mode(self) -> str:
+        # Remembered once the API refuses the word-count filter.
+        return self.db.meta_get("length_filter_mode") or self.s.length_filter_mode
+
+    def length_filter(self, prompt_length: str) -> list | None:
+        if prompt_length == "any":
+            return None
+        pattern = "%" + " %" * (max(2, self.s.long_tail_min_words) - 1)  # 4 words -> "% % % %"
+        return ["question", "like" if prompt_length == "long" else "not_like", pattern]
+
+    def tasks(self, req: MentionsRequest, r: dict, mode: str | None = None) -> list[dict]:
+        mode = mode or self.length_mode()
         base = {"location_code": req.location_code, "language_code": req.language_code,
                 "order_by": ["ai_search_volume,desc"], "limit": self.s.prompts_limit}
+        f = self.length_filter(req.prompt_length)
+        if f and mode == "api":
+            base["filters"] = f
+        elif f:
+            base["limit"] = self.s.local_fetch_limit
         if len(req.engines) == 1:
             base["platform"] = req.engines[0]
         ents = self.entities(r)
@@ -143,8 +163,9 @@ class MentionsService:
 
     async def estimate(self, req: MentionsRequest) -> dict:
         r = self.resolve(req)
-        n = len(self.tasks(req, r))
-        return {"estimate_usd": self.estimate_for(n, self.s.prompts_limit), "calls": n,
+        tasks = self.tasks(req, r)
+        est = sum(self.estimate_for(1, t["limit"]) for t in tasks)
+        return {"estimate_usd": round(est, 4), "calls": len(tasks),
                 "history_estimate_usd": self.estimate_for(len(req.engines), 16), "resolved": r}
 
     # ---- the search --------------------------------------------------------
@@ -152,12 +173,23 @@ class MentionsService:
         market = await self.check_market(req)
         r = self.resolve(req)
         tasks = self.tasks(req, r)
-        per_task = self.estimate_for(1, self.s.prompts_limit)
-        self.client.check_budget(per_task * len(tasks))
+        self.client.check_budget(sum(self.estimate_for(1, t["limit"]) for t in tasks))
         merged: dict[tuple, dict] = {}
         cost, cached, fetched_at = 0.0, True, None
-        for t in tasks:
-            res = await self.client.call(EP_SEARCH, t, estimate=per_task, refresh=req.refresh)
+        queue = list(tasks)
+        while queue:
+            t = queue.pop(0)
+            try:
+                res = await self.client.call(EP_SEARCH, t, estimate=self.estimate_for(1, t["limit"]), refresh=req.refresh)
+            except DataForSEOError as exc:
+                # The word-count filter was refused: fetch more rows and filter here instead, and remember that.
+                if "filters" in t and exc.status == 400:
+                    log.warning("DataForSEO refused the question length filter (%s); switching to local filtering", exc)
+                    self.db.meta_set("length_filter_mode", "local")
+                    queue = self.tasks(req, r, mode="local")
+                    merged.clear()
+                    continue
+                raise
             cost += res["cost"]
             cached = cached and res["cached"]
             fetched_at = max(filter(None, [fetched_at, res["fetched_at"]]))
@@ -168,7 +200,8 @@ class MentionsService:
                     key = (it.get("platform"), (it.get("question") or "").strip().lower())
                     if key not in merged:
                         merged[key] = it
-        items = sorted(merged.values(), key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
+        items = [i for i in merged.values() if self.length_ok(i.get("question") or "", req.prompt_length)]
+        items = sorted(items, key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
         items = items[: self.s.prompts_limit]
 
         terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
@@ -193,6 +226,14 @@ class MentionsService:
             "prompts": len(rows), "cost": round(cost, 4), "params": params, "result": result,
         })
         return {"id": search_id, "created_at": utcnow().isoformat(), "params": params, **result}
+
+    def length_ok(self, question: str, prompt_length: str) -> bool:
+        n = len(question.split())
+        if prompt_length == "long":
+            return n >= self.s.long_tail_min_words
+        if prompt_length == "short":
+            return n < self.s.long_tail_min_words
+        return True
 
     # ---- history -----------------------------------------------------------
     async def history(self, req: MentionsRequest) -> dict:

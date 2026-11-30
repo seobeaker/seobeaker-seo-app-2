@@ -46,6 +46,13 @@ class Settings(BaseSettings):
 
     prompts_limit: int = 15
 
+    # Long-tail toggle: "long" prompts have at least this many words, "short" have fewer.
+    long_tail_min_words: int = 4
+    #   api   = DataForSEO filters by word count (question like "% % % %"), so you only pay for 15 rows
+    #   local = fetch LOCAL_FETCH_LIMIT rows and filter in the app (fallback if the API filter is refused)
+    length_filter_mode: str = "api"
+    local_fetch_limit: int = 100
+
     # Domains never shown as "competitors" (they still count in "Top cited source domains").
     competitor_ignore_domains: str = DEFAULT_IGNORE
 

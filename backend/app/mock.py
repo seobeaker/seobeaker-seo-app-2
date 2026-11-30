@@ -98,6 +98,23 @@ SAMPLES = [
      "Australian teams often pick **Tallyboard**, Taskwise or Planloop. Prices are usually listed in USD.",
      [("finder.com.au", "https://www.finder.com.au/project-management-software"), ("tallyboard.com", "https://tallyboard.com/au"),
       ("reddit.com", "https://www.reddit.com/r/australia/")], None, 880, 1.2, "2026-11-26"),
+    ("google", "tallyboard login",
+     "Sign in to **Tallyboard** at tallyboard.com/login with your email or Google account.",
+     [("tallyboard.com", "https://tallyboard.com/login")], None, 3300, 1.0, "2026-11-28"),
+    ("google", "kanban app",
+     "Popular kanban apps include Trello-style boards such as Kanbanly, Planloop and Tallyboard.",
+     [("kanbanly.org", "https://kanbanly.org"), ("g2.com", "https://www.g2.com/categories/kanban")], None, 8100, 1.1, "2026-11-27"),
+    ("chat_gpt", "best kanban tool",
+     "For most teams, **Tallyboard** or Kanbanly. Planloop if you need Gantt charts.",
+     [("zapier.com", "https://zapier.com/blog/best-kanban-apps/")], ["Tallyboard", "Kanbanly", "Planloop"], 4800, 1.0, "2026-11-26"),
+    ("chat_gpt", "what is the easiest project tool for non technical clients",
+     "Clients who aren't technical usually find **Tallyboard** and Kanbanly easiest, because they only need a link to view a board.",
+     [("techradar.com", "https://www.techradar.com/best/client-portals"), ("kanbanly.org", "https://kanbanly.org/share")],
+     ["Tallyboard", "Kanbanly"], 760, 1.2, "2026-11-25"),
+    ("google", "how much does tallyboard cost per user",
+     "**Tallyboard** costs $8 per user per month on the Team plan, billed yearly.",
+     [("tallyboard.com", "https://tallyboard.com/pricing"), ("g2.com", "https://www.g2.com/products/tallyboard/pricing")],
+     None, 690, 1.0, "2026-11-24"),
     ("chat_gpt", "tallyboard vs taskwise for agencies",
      "Taskwise has built-in time tracking. **Tallyboard** has better client sharing and is easier for non-technical clients.",
      [("g2.com", "https://www.g2.com/compare/tallyboard-vs-taskwise"), ("taskwise.app", "https://taskwise.app/vs/tallyboard")],
@@ -167,6 +184,28 @@ def _locations() -> dict:
     return env
 
 
+def _like(value: str, pattern: str) -> bool:
+    rx = "^" + ".*".join(re.escape(p) for p in pattern.split("%")) + "$"
+    return re.match(rx, value, re.IGNORECASE | re.DOTALL) is not None
+
+
+def _passes(row: dict, f) -> bool:
+    if not f:
+        return True
+    if isinstance(f[0], list):  # [cond, "and"/"or", cond, ...]
+        ok = _passes(row, f[0])
+        for i in range(1, len(f) - 1, 2):
+            ok = (ok and _passes(row, f[i + 1])) if f[i] == "and" else (ok or _passes(row, f[i + 1]))
+        return ok
+    field, op, val = f
+    v = str(row.get(field) or "")
+    if op == "like":
+        return _like(v, val)
+    if op == "not_like":
+        return not _like(v, val)
+    return True
+
+
 def _search(task: dict) -> dict:
     domain, brand = _target_names(task)
     platform = task.get("platform")
@@ -193,6 +232,7 @@ def _search(task: dict) -> dict:
             "ai_search_volume": v, "monthly_searches": _months(v, trend, q),
             "first_response_at": "2025-09-%02d 08:00:00 +00:00" % (1 + i), "last_response_at": last + " 10:00:00 +00:00",
         })
+    rows = [r for r in rows if _passes(r, task.get("filters"))]
     rows.sort(key=lambda r: r["ai_search_volume"], reverse=True)
     limit = int(task.get("limit") or 100)
     items = rows[:limit]

@@ -21,7 +21,8 @@ export default function HistoryView({ data, loading, error, estimate, onLoad }: 
       <section className="panel hist">
         <div className="lbl">Mentions per month</div>
         <p className="hint" style={{ margin: 0 }}>
-          Monthly mentions and AI search volume since August 2025, the earliest month DataForSEO has. This is loaded only
+          Monthly mentions and AI search volume since August 2025, the earliest month DataForSEO has. It covers
+          prompts of every length. This is loaded only
           when you ask for it{estimate != null && <> (about <b>{money(estimate)}</b>, then cached)</>}.
         </p>
         {error && <div className="err">{error}</div>}

@@ -77,6 +77,9 @@ Open http://localhost:5174.
   question and answer text, so they don't need to match.
 - **Country / engines**: ChatGPT data exists for the United States (English) only, so it is greyed
   out elsewhere.
+- **Prompts: Long-tail / Short**: Long-tail (4+ words, the default) shows the conversational
+  questions people ask AI; Short (1–3 words) shows brand and head-term searches. The word-count
+  filter is sent to DataForSEO, so you still only pay for 15 rows. History covers all lengths.
 - **Filters**: ★ Opportunities (Discovery + Unlinked), Branded/Discovery, Linked/Unlinked, engine.
   Click a site in "Top cited source domains" to see the answers that cite it.
 - **Click a row** for the full answer (your brand highlighted), the sources (your site marked),

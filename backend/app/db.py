@@ -189,7 +189,7 @@ class Database:
 
     def list_searches(self, q: str = "", location_code: int | None = None, limit: int = 200) -> list[dict]:
         sql = ("SELECT id, created_at, label, domain, brand, location_code, location_name, language_code, engines,"
-               " total_volume, citation_rate, prompts, cost FROM searches WHERE 1=1")
+               " total_volume, citation_rate, prompts, cost, params_json FROM searches WHERE 1=1")
         params: list[Any] = []
         if q:
             sql += " AND (label LIKE ? OR domain LIKE ? OR brand LIKE ?)"
@@ -203,6 +203,7 @@ class Database:
         for r in self._all(sql, tuple(params)):
             d = dict(r)
             d["engines"] = [e for e in d["engines"].split(",") if e]
+            d["prompt_length"] = json.loads(d.pop("params_json") or "{}").get("prompt_length", "any")
             out.append(d)
         return out
 

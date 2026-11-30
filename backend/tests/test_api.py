@@ -125,3 +125,47 @@ def test_past_searches_reopen_compare_delete(client):
     assert cmp["dropped_prompts"] and all(p["platform"] == "chat_gpt" for p in cmp["dropped_prompts"])
     assert client.delete(f"/api/searches/{a['id']}").json()["ok"]
     assert client.get(f"/api/searches/{a['id']}").status_code == 404
+
+
+def _words(j):
+    return [len(r["question"].split()) for r in j["rows"]]
+
+
+def test_long_tail_is_default_and_filtered_at_dataforseo(client):
+    from app.services import MentionsRequest
+    svc = client.app.state.mentions
+    req = MentionsRequest(query="notion.so", **US)
+    assert req.prompt_length == "long"
+    t = svc.tasks(req, svc.resolve(req))[0]
+    assert t["filters"] == ["question", "like", "% % % %"] and t["limit"] == 15
+    j = client.post("/api/mentions", json={"query": "notion.so", **US}).json()
+    assert j["rows"] and min(_words(j)) >= 4
+    assert abs(j["cost"] - 0.115) < 1e-6
+
+
+def test_short_and_any(client):
+    short = client.post("/api/mentions", json={"query": "notion.so", **US, "prompt_length": "short"}).json()
+    assert short["rows"] and max(_words(short)) <= 3
+    assert short["params"]["prompt_length"] == "short"
+    any_ = client.post("/api/mentions", json={"query": "notion.so", **US, "prompt_length": "any"}).json()
+    assert min(_words(any_)) <= 3 and max(_words(any_)) >= 4
+
+
+def test_falls_back_to_local_filter_when_api_refuses(client, monkeypatch):
+    from app import mock
+    real = mock.respond
+    calls = []
+
+    def refusing(endpoint, body):
+        calls.append(body)
+        if body and body[0].get("filters"):
+            return {"status_code": 20000, "cost": 0, "tasks": [{"status_code": 40501, "status_message": "Invalid Field: 'question'.", "cost": 0}]}
+        return real(endpoint, body)
+
+    monkeypatch.setattr(mock, "respond", refusing)
+    j = client.post("/api/mentions", json={"query": "notion.so", **US}).json()
+    assert j["rows"] and min(_words(j)) >= 4
+    assert calls[-1][0]["limit"] == 100 and "filters" not in calls[-1][0]
+    # remembered: the next estimate already uses local mode
+    e = client.post("/api/estimate", json={"query": "notion.so", **US}).json()
+    assert e["estimate_usd"] == 0.2

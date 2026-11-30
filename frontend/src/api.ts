@@ -19,7 +19,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
 export const api = {
-  health: () => req<{ ok: boolean; mock: boolean; credentials_set: boolean; prompts_limit: number; cache_ttl_days: number }>("/api/health"),
+  health: () => req<{ ok: boolean; mock: boolean; credentials_set: boolean; prompts_limit: number; cache_ttl_days: number; long_tail_min_words: number }>("/api/health"),
   usage: () => req<Usage>("/api/usage"),
   markets: () => req<{ markets: Market[]; default: Market | null }>("/api/markets"),
   brandProfile: (domain: string) =>

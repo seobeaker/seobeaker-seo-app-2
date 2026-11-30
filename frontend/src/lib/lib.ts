@@ -13,6 +13,9 @@ export const LINK: Record<LinkStatus, [string, string]> = {
   unknown: ["Unknown (add domain)", "c-neither"],
 };
 
+export const lengthLabel = (l: "long" | "short" | "any", min: number) =>
+  l === "long" ? `long-tail prompts (${min}+ words)` : l === "short" ? `short prompts (1–${min - 1} words)` : "all prompt lengths";
+
 export const fmt = (n: number) =>
   n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n);
 export const money = (n: number) => "$" + n.toFixed(n < 1 ? 3 : 2);

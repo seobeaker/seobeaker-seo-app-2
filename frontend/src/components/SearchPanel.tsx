@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { cleanDomain, ENGINES, guessBrand, looksLikeDomain, money } from "../lib/lib";
-import type { Engine, Market, SearchInput } from "../types";
+import type { Engine, Market, PromptLength, SearchInput } from "../types";
 
 interface Props {
   markets: Market[];
   initial: SearchInput;
   busy: boolean;
   limit: number;
+  minWords: number;
   ttl: number;
   onRun: (p: SearchInput) => void;
 }
 
-export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun }: Props) {
+export default function SearchPanel({ markets, initial, busy, limit, minWords, ttl, onRun }: Props) {
   const [type, setType] = useState<"domain" | "brand">(initial.query_type);
   const [query, setQuery] = useState(initial.query);
   const [second, setSecond] = useState(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
   const [aliases, setAliases] = useState(initial.aliases.join(", "));
   const [market, setMarket] = useState(`${initial.location_code}|${initial.language_code}`);
   const [engines, setEngines] = useState<Set<Engine>>(new Set(initial.engines));
+  const [length, setLength] = useState<PromptLength>(initial.prompt_length);
   const [estimate, setEstimate] = useState<number | null>(null);
   const edited = useRef(false);
 
@@ -30,6 +32,7 @@ export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun 
     setAliases(initial.aliases.join(", "));
     setMarket(`${initial.location_code}|${initial.language_code}`);
     setEngines(new Set(initial.engines));
+    setLength(initial.prompt_length);
     edited.current = !!initial.brand_name;
   }, [initial]);
 
@@ -46,6 +49,7 @@ export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun 
     location_code: m?.location_code ?? 2840,
     language_code: m?.language_code ?? "en",
     engines: chosen,
+    prompt_length: length,
   };
 
   // Prefill the brand name from a saved profile, or guess it from the domain.
@@ -149,6 +153,13 @@ export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun 
             })}
           </div>
         </div>
+        <div className="field">
+          <span className="lbl">Prompts</span>
+          <div className="seg" role="group" aria-label="Prompt length">
+            <button type="button" aria-pressed={length === "long"} onClick={() => setLength("long")} title={`Questions with ${minWords} or more words`}>Long-tail {minWords}+ words</button>
+            <button type="button" aria-pressed={length === "short"} onClick={() => setLength("short")} title={`Questions with 1 to ${minWords - 1} words`}>Short 1–{minWords - 1}</button>
+          </div>
+        </div>
         <span className="spacer" />
         <button className="btn" type="submit" disabled={!canRun}>
           {busy ? "Running…" : "Run"} {estimate != null && !busy && <span className="cost">~{money(estimate)}</span>}
@@ -156,7 +167,7 @@ export default function SearchPanel({ markets, initial, busy, limit, ttl, onRun 
       </div>
       <div className="hint">
         {chosen.length
-          ? <>Showing up to <b>{limit} prompts</b>, sorted by AI search volume. Re-running the same search within {ttl} days is free (cached).</>
+          ? <>Showing up to <b>{limit} {length === "long" ? `long-tail prompts (${minWords}+ words)` : length === "short" ? `short prompts (1–${minWords - 1} words)` : "prompts"}</b>, sorted by AI search volume. Re-running the same search within {ttl} days is free (cached).</>
           : <b>Pick at least one AI engine.</b>}
       </div>
     </form>
