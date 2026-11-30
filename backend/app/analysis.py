@@ -183,6 +183,12 @@ def analyse_item(item: dict, *, own_domain: str, rx: re.Pattern | None, ignore: 
     }
 
 
+def is_relevant(row: dict) -> bool:
+    """Your brand is in the question or answer, or your site is cited / written in the answer."""
+    return (row["prompt_type"] == "branded" or row["named_in_answer"]
+            or row["link_status"] in (LINKED, LINKED_NOT_NAMED))
+
+
 def _name_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 

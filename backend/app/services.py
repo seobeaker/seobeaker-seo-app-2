@@ -118,7 +118,10 @@ class MentionsService:
         if r["domain"]:
             ents.append({"domain": r["domain"], "include_subdomains": True, "search_scope": ["any"]})
         for t in r["terms"]:
-            ents.append({"keyword": t, "match_type": "word_match", "search_scope": ["any"]})
+            # Only the prompt, the answer and ChatGPT's brand list. "any" also searches source pages and
+            # follow-up queries, which pulls in unrelated prompts for short names (e.g. "ahm").
+            ents.append({"keyword": t, "match_type": "word_match",
+                         "search_scope": ["question", "answer", "brand_entities"]})
         return ents[:10]
 
     async def check_market(self, req: MentionsRequest) -> dict:
@@ -206,15 +209,19 @@ class MentionsService:
                         merged[key] = it
         items = [i for i in merged.values() if self.length_ok(i.get("question") or "", req.prompt_length)]
         items = sorted(items, key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
-        items = items[: self.limit(req)]
 
         terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
         rx = analysis.brand_regex(terms)
-        rows = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains, rx_terms=terms)
-                for i in items]
+        analysed = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains,
+                                          rx_terms=terms) for i in items]
+        # Relevance check: keep a prompt only if your brand is in the question or answer, or your site is cited.
+        relevant = [x for x in analysed if analysis.is_relevant(x)]
+        hidden = len(analysed) - len(relevant)
+        rows = relevant[: self.limit(req)]
         for n, row in enumerate(rows, 1):
             row["n"] = n
         summary = analysis.summarise(rows, own_domain=r["domain"])
+        summary["hidden_unrelated"] = hidden
 
         if r["domain"] and r["brand"]:
             self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"])

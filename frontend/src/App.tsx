@@ -156,6 +156,7 @@ export default function App() {
               <>
                 <SummaryCards s={result.summary} engines={p.engines} hasDomain={!!p.domain} src={src} onSrc={setSrc} />
                 <MentionsTable rows={result.rows} engines={p.engines} hasDomain={!!p.domain} src={src} onSrc={setSrc}
+                  hidden={result.summary.hidden_unrelated}
                   onOpen={setOpen} onRefresh={() => last && run({ ...last, refresh: true })} refreshCost={refreshCost}
                   fileName={`ai-mentions-${(p.domain || p.brand).replace(/[^a-z0-9]+/gi, "-")}-${p.location_name.replace(/\s+/g, "-")}.csv`} />
               </>

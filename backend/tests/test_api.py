@@ -163,6 +163,19 @@ def test_number_of_prompts(client):
     assert client.post("/api/mentions", json={"query": "notion.so", **US, "limit": 500}).status_code == 422
 
 
+def test_unrelated_prompts_hidden_and_keyword_scope(client):
+    from app.services import MentionsRequest
+    svc = client.app.state.mentions
+    req = MentionsRequest(query="notion.so", **US)
+    kw = [e for e in svc.tasks(req, svc.resolve(req))[0]["target"] if "keyword" in e][0]
+    assert kw["search_scope"] == ["question", "answer", "brand_entities"]
+    j = client.post("/api/mentions", json={"query": "notion.so", **US, "engines": ["google"], "limit": 100}).json()
+    qs = [r["question"] for r in j["rows"]]
+    assert "pak vs south africa cricket score today" not in qs
+    assert j["summary"]["hidden_unrelated"] == 1
+    assert all(r["prompt_type"] == "branded" or r["named_in_answer"] or r["link_status"].startswith("linked") for r in j["rows"])
+
+
 def test_falls_back_to_local_filter_when_api_refuses(client, monkeypatch):
     from app import mock
     real = mock.respond
