@@ -72,7 +72,7 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def brand_profile(request: Request, domain: str):
         d = analysis.clean_domain(domain)
         p = request.app.state.db.brand_profile(d)
-        return p or {"domain": d, "brand": analysis.guess_brand(d), "aliases": [], "guessed": True}
+        return p or {"domain": d, "brand": analysis.guess_brand(d), "aliases": [], "category_words": [], "guessed": True}
 
     @app.post("/api/estimate")
     async def estimate(req: MentionsRequest, request: Request):

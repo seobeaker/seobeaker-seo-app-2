@@ -17,6 +17,7 @@ export default function SearchPanel({ markets, initial, busy, minWords, ttl, onR
   const [query, setQuery] = useState(initial.query);
   const [second, setSecond] = useState(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
   const [aliases, setAliases] = useState(initial.aliases.join(", "));
+  const [category, setCategory] = useState(initial.category_words.join(", "));
   const [market, setMarket] = useState(`${initial.location_code}|${initial.language_code}`);
   const [engines, setEngines] = useState<Set<Engine>>(new Set(initial.engines));
   const [length, setLength] = useState<PromptLength>(initial.prompt_length);
@@ -30,6 +31,7 @@ export default function SearchPanel({ markets, initial, busy, minWords, ttl, onR
     setQuery(initial.query);
     setSecond(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
     setAliases(initial.aliases.join(", "));
+    setCategory(initial.category_words.join(", "));
     setMarket(`${initial.location_code}|${initial.language_code}`);
     setEngines(new Set(initial.engines));
     setLength(initial.prompt_length);
@@ -47,6 +49,7 @@ export default function SearchPanel({ markets, initial, busy, minWords, ttl, onR
     brand_name: type === "domain" ? second.trim() : "",
     brand_domain: type === "brand" ? second.trim() : "",
     aliases: aliases.split(",").map((s) => s.trim()).filter(Boolean),
+    category_words: category.split(",").map((s) => s.trim()).filter(Boolean),
     location_code: m?.location_code ?? 2840,
     language_code: m?.language_code ?? "en",
     engines: chosen,
@@ -63,7 +66,7 @@ export default function SearchPanel({ markets, initial, busy, minWords, ttl, onR
     const t = setTimeout(() => {
       api.brandProfile(d).then((p) => {
         if (edited.current) return;
-        if (!p.guessed) { setSecond(p.brand); setAliases(p.aliases.join(", ")); }
+        if (!p.guessed) { setSecond(p.brand); setAliases(p.aliases.join(", ")); setCategory((p.category_words ?? []).join(", ")); }
       }).catch(() => {});
     }, 350);
     return () => clearTimeout(t);
@@ -129,6 +132,13 @@ export default function SearchPanel({ markets, initial, busy, minWords, ttl, onR
         <div className="field f-sm">
           <label htmlFor="aliases">Aliases (optional, comma separated)</label>
           <input type="text" id="aliases" value={aliases} placeholder="e.g. CBA, Commonwealth Bank" onChange={(e) => setAliases(e.target.value)} />
+        </div>
+        <div className="field f-sm">
+          <label htmlFor="category" title="Only keep answers that name your brand next to one of these words. A link to your site always counts.">
+            Category words (optional)
+          </label>
+          <input type="text" id="category" value={category} placeholder="e.g. health insurance, hospital cover, extras"
+            onChange={(e) => setCategory(e.target.value)} />
         </div>
       </div>
       <div className="row">

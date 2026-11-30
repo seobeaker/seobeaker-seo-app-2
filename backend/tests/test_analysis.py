@@ -132,3 +132,17 @@ def test_domain_like_brand_name_kept():
     r = a.analyse_item(item(answer="Many teams use Monday.com for this.", sources=[]), own_domain="mondayapp.io",
                        rx=a.brand_regex(rx_terms), ignore=IGNORE, rx_terms=rx_terms)
     assert r["named_in_answer"] is True
+
+
+def test_category_words_tell_brands_apart():
+    from app.analysis import category_regex, is_relevant
+    crx = category_regex(["health insurance", "hospital cover", "extras"])
+    row = {"link_status": "unlinked", "prompt_type": "discovery", "named_in_answer": True}
+    cricket = {**row, "question": "pak vs south africa score today", "answer": "The match at AHM starts at 2pm."}
+    insurer = {**row, "question": "cheapest private health cover", "answer": "ahm offers Health Insurance from $20."}
+    plural = {**row, "question": "best value cover", "answer": "ahm has good extras."}
+    assert not is_relevant(cricket, crx) and is_relevant(cricket, None)
+    assert is_relevant(insurer, crx) and is_relevant(plural, crx)
+    linked = {**cricket, "link_status": "linked_not_named", "named_in_answer": False}
+    assert is_relevant(linked, crx)
+    assert category_regex([]) is None and category_regex([" "]) is None

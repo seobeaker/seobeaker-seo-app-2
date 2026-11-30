@@ -10,7 +10,7 @@ import { brandRegex, dateTime, ENGINES, lengthLabel, money } from "./lib/lib";
 import type { HistoryResult, Market, MentionsResult, Row, SearchInput, Usage } from "./types";
 
 const BLANK: SearchInput = {
-  query: "", query_type: "domain", brand_name: "", brand_domain: "", aliases: [],
+  query: "", query_type: "domain", brand_name: "", brand_domain: "", aliases: [], category_words: [],
   location_code: 2036, language_code: "en", engines: ["google", "chat_gpt"], prompt_length: "long", limit: 15,
 };
 
@@ -72,7 +72,7 @@ export default function App() {
       const input: SearchInput = {
         query: p.query_type === "domain" ? p.domain : p.brand, query_type: p.query_type,
         brand_name: p.query_type === "domain" ? p.brand : "", brand_domain: p.query_type === "brand" ? p.domain : "",
-        aliases: p.aliases, location_code: p.location_code, language_code: p.language_code, engines: p.engines,
+        aliases: p.aliases, category_words: p.category_words ?? [], location_code: p.location_code, language_code: p.language_code, engines: p.engines,
         prompt_length: p.prompt_length ?? "any", limit: p.limit ?? r.rows.length ?? 15,
       };
       setInitial(input); setLast(input); setResult(r); setSrc(null); setHist(null); setView("current");

@@ -66,6 +66,7 @@ export interface SearchInput {
   brand_name: string;
   brand_domain: string;
   aliases: string[];
+  category_words: string[];
   location_code: number;
   language_code: string;
   engines: Engine[];

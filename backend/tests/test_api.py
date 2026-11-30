@@ -96,7 +96,7 @@ def test_brand_profile_remembered(client):
     client.post("/api/mentions", json={"query": "cba.com.au", "brand_name": "CommBank", "aliases": ["CBA"], **AU,
                                        "engines": ["google"]})
     p = client.get("/api/brand-profile", params={"domain": "www.cba.com.au"}).json()
-    assert p == {"domain": "cba.com.au", "brand": "CommBank", "aliases": ["CBA"]}
+    assert p == {"domain": "cba.com.au", "brand": "CommBank", "aliases": ["CBA"], "category_words": []}
     # next search without a brand name uses the saved one
     j = client.post("/api/mentions", json={"query": "cba.com.au", **AU, "engines": ["google"]}).json()
     assert j["params"]["brand"] == "CommBank"
@@ -194,3 +194,21 @@ def test_falls_back_to_local_filter_when_api_refuses(client, monkeypatch):
     # remembered: the next estimate already uses local mode
     e = client.post("/api/estimate", json={"query": "notion.so", **US}).json()
     assert e["estimate_usd"] == 0.2
+
+
+def test_category_words_filter_and_are_remembered(client):
+    body = {"query": "notion.so", **US, "engines": ["google"], "limit": 100}
+    base = client.post("/api/mentions", json=body).json()
+    # A word no sample answer uses: only prompts that link to the site survive.
+    j = client.post("/api/mentions", json={**body, "category_words": ["zebra crossing"]}).json()
+    assert j["cost"] == 0  # same DataForSEO request, served from cache
+    assert j["params"]["category_words"] == ["zebra crossing"]
+    assert all(r["link_status"].startswith("linked") for r in j["rows"])
+    assert j["summary"]["hidden_unrelated"] > base["summary"]["hidden_unrelated"]
+    p = client.get("/api/brand-profile", params={"domain": "notion.so"}).json()
+    assert p["category_words"] == ["zebra crossing"]
+    # Not sent = use the saved words; an empty list clears them.
+    again = client.post("/api/mentions", json=body).json()
+    assert again["params"]["category_words"] == ["zebra crossing"]
+    cleared = client.post("/api/mentions", json={**body, "category_words": []}).json()
+    assert len(cleared["rows"]) == len(base["rows"])

@@ -183,10 +183,31 @@ def analyse_item(item: dict, *, own_domain: str, rx: re.Pattern | None, ignore: 
     }
 
 
-def is_relevant(row: dict) -> bool:
-    """Your brand is in the question or answer, or your site is cited / written in the answer."""
-    return (row["prompt_type"] == "branded" or row["named_in_answer"]
-            or row["link_status"] in (LINKED, LINKED_NOT_NAMED))
+def category_regex(words: list[str]) -> re.Pattern | None:
+    """Whole-word match for any category word or phrase, plurals included ("insurer" is not "insurance")."""
+    parts = []
+    for w in words or []:
+        bits = [re.escape(b) for b in re.split(r"[\s\-]+", w.strip()) if b]
+        if bits:
+            parts.append(r"[\s\-]+".join(bits))
+    if not parts:
+        return None
+    return re.compile(r"(?<![\w])(?:" + "|".join(parts) + r")(?:s|es)?(?![\w])", re.IGNORECASE)
+
+
+def is_relevant(row: dict, category: re.Pattern | None = None) -> bool:
+    """Your site is cited / written in the answer, or your brand is in the question or answer.
+
+    With category words, a brand mention only counts when one of them is in the question or answer,
+    so "AHM" the Ahmedabad cricket ground is not taken for ahm the health insurer. A link to your
+    site always counts, since the domain can't be mistaken."""
+    if row["link_status"] in (LINKED, LINKED_NOT_NAMED):
+        return True
+    if not (row["prompt_type"] == "branded" or row["named_in_answer"]):
+        return False
+    if category is None:
+        return True
+    return bool(category.search(row.get("question") or "") or category.search(row.get("answer") or ""))
 
 
 def _name_key(name: str) -> str:
