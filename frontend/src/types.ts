@@ -31,6 +31,7 @@ export interface Row {
   last_seen: string | null;
   prompt_type: PromptType;
   named_in_answer: boolean;
+  linked_in_text?: boolean;
   link_status: LinkStatus;
   best_source_rank: number | null;
   your_urls: string[];

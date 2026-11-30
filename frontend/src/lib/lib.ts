@@ -48,8 +48,11 @@ export function brandRegex(brand: string, aliases: string[], domain: string): Re
   const parts = [...new Set(terms.map((t) => t.toLowerCase()))]
     .sort((a, b) => b.length - a.length)
     .map((t) => t.split(/[\s-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]?"));
-  return new RegExp(`(?<![\\w])(?:${parts.join("|")})(?:['’]s)?(?![\\w])`, "gi");
+  // the last lookahead stops "ahm" matching inside "ahm.com.au"
+  return new RegExp(`(?<![\\w])(?:${parts.join("|")})(?:['’]s)?(?![\\w])(?!\\.[a-z]{2,})`, "gi");
 }
+
+const URLISH = /((?:https?:\/\/|www\.)[^\s<]+|(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<]*)?)/i;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -58,7 +61,9 @@ export function renderAnswer(md: string, rx: RegExp | null): string {
   let h = esc(md || "");
   h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   h = h.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  if (rx) h = h.replace(/(<[^>]+>)|([^<]+)/g, (_m, tag, text) => tag ?? text.replace(rx, (x: string) => `<mark>${x}</mark>`));
+  // Highlight the brand in plain text only: never inside tags or web addresses.
+  if (rx) h = h.replace(/(<[^>]+>)|([^<]+)/g, (_m, tag, text) => tag ?? text.split(URLISH)
+    .map((part: string, i: number) => (i % 2 ? part : part.replace(rx, (x: string) => `<mark>${x}</mark>`))).join(""));
   let out = "";
   let inList = false;
   for (const line of h.split("\n")) {

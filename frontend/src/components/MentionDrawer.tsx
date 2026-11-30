@@ -58,6 +58,7 @@ export default function MentionDrawer({ row: r, brand, rx, onClose }: Props) {
         {r.link_status === "linked" && (
           <div className="note good"><b>Linked{r.best_source_rank ? ` at source #${r.best_source_rank}` : ""}.</b>{" "}
             {r.your_urls.map((u, i) => <span key={u}>{i > 0 && ", "}<a href={u} target="_blank" rel="noopener">{u.replace(/^https?:\/\//, "")}</a></span>)}
+            {r.linked_in_text && <>{r.your_urls.length ? " · " : ""}Your web address is also written in the answer.</>}
           </div>
         )}
         {r.link_status === "linked_not_named" && (
