@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS brand_profiles (
     domain TEXT PRIMARY KEY,
     brand TEXT NOT NULL,
     aliases_json TEXT NOT NULL,
+    category_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL
 );
 """
@@ -86,6 +87,9 @@ class Database:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(brand_profiles)")}
+            if "category_json" not in cols:  # databases made before category words existed
+                self._conn.execute("ALTER TABLE brand_profiles ADD COLUMN category_json TEXT NOT NULL DEFAULT '[]'")
             self._conn.commit()
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -223,10 +227,11 @@ class Database:
         rows = self._all("SELECT * FROM brand_profiles WHERE domain = ?", (domain,))
         if not rows:
             return None
-        return {"domain": rows[0]["domain"], "brand": rows[0]["brand"], "aliases": json.loads(rows[0]["aliases_json"])}
+        return {"domain": rows[0]["domain"], "brand": rows[0]["brand"], "aliases": json.loads(rows[0]["aliases_json"]),
+                "category_words": json.loads(rows[0]["category_json"] or "[]")}
 
-    def save_brand_profile(self, domain: str, brand: str, aliases: list[str]) -> None:
+    def save_brand_profile(self, domain: str, brand: str, aliases: list[str], category_words: list[str] | None = None) -> None:
         self._exec(
-            "INSERT OR REPLACE INTO brand_profiles(domain, brand, aliases_json, updated_at) VALUES (?,?,?,?)",
-            (domain, brand, json.dumps(aliases), utcnow().isoformat()),
+            "INSERT OR REPLACE INTO brand_profiles(domain, brand, aliases_json, category_json, updated_at) VALUES (?,?,?,?,?)",
+            (domain, brand, json.dumps(aliases), json.dumps(category_words or []), utcnow().isoformat()),
         )

@@ -13,6 +13,7 @@ interface Props {
   onRefresh: () => void;
   refreshCost: number | null;
   fileName: string;
+  hidden?: number;
 }
 
 const GROUPS: { key: FilterKey; label: string }[][] = [
@@ -22,7 +23,7 @@ const GROUPS: { key: FilterKey; label: string }[][] = [
   [{ key: "eng:google", label: "Google AIO" }, { key: "eng:chat_gpt", label: "ChatGPT" }],
 ];
 
-export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, onOpen, onRefresh, refreshCost, fileName }: Props) {
+export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, onOpen, onRefresh, refreshCost, fileName, hidden }: Props) {
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [note, setNote] = useState("");
   const shown = rows.filter((r) => passes(r, filters, src));
@@ -68,6 +69,7 @@ export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, on
         <span className="spacer" />
         <span className="hint">
           {shown.length} of {rows.length} prompts
+          {hidden ? <> · {hidden} unrelated hidden</> : null}
           {src && <> · citing <b>{src}</b> <button type="button" className="chipf" onClick={() => onSrc(null)}>Clear</button></>}
         </span>
       </div>

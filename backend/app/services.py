@@ -29,6 +29,8 @@ class MentionsRequest(BaseModel):
     brand_name: str = Field(default="", max_length=250)
     brand_domain: str = Field(default="", max_length=250)
     aliases: list[str] = Field(default_factory=list, max_length=8)
+    # Words about what the brand does ("health insurance, hospital cover"). None = use the saved ones.
+    category_words: list[str] | None = Field(default=None, max_length=12)
     location_code: int
     language_code: str = "en"
     engines: list[Engine] = Field(default_factory=lambda: ["google", "chat_gpt"], min_length=1)
@@ -40,6 +42,13 @@ class MentionsRequest(BaseModel):
     @classmethod
     def _aliases(cls, v: list[str]) -> list[str]:
         return [a.strip()[:250] for a in v if a and a.strip()]
+
+    @field_validator("category_words")
+    @classmethod
+    def _category(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        return list(dict.fromkeys(w.strip()[:60] for w in v if w and w.strip()))
 
     @field_validator("engines")
     @classmethod
@@ -107,18 +116,23 @@ class MentionsService:
             brand = req.query.strip()
             domain = analysis.clean_domain(req.brand_domain)
             aliases = req.aliases
+            profile = self.db.brand_profile(domain) if domain else None
+        category = req.category_words if req.category_words is not None else ((profile or {}).get("category_words") or [])
         if qtype == "domain" and not domain:
             raise DataForSEOError("Enter a domain like example.com.", 400)
         terms = [t for t in dict.fromkeys([brand, *aliases]) if t]
         return {"query_type": qtype, "domain": domain, "brand": brand, "aliases": [a for a in aliases if a != brand],
-                "terms": terms}
+                "terms": terms, "category_words": category}
 
     def entities(self, r: dict) -> list[dict]:
         ents: list[dict] = []
         if r["domain"]:
             ents.append({"domain": r["domain"], "include_subdomains": True, "search_scope": ["any"]})
         for t in r["terms"]:
-            ents.append({"keyword": t, "match_type": "word_match", "search_scope": ["any"]})
+            # Only the prompt, the answer and ChatGPT's brand list. "any" also searches source pages and
+            # follow-up queries, which pulls in unrelated prompts for short names (e.g. "ahm").
+            ents.append({"keyword": t, "match_type": "word_match",
+                         "search_scope": ["question", "answer", "brand_entities"]})
         return ents[:10]
 
     async def check_market(self, req: MentionsRequest) -> dict:
@@ -206,20 +220,26 @@ class MentionsService:
                         merged[key] = it
         items = [i for i in merged.values() if self.length_ok(i.get("question") or "", req.prompt_length)]
         items = sorted(items, key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
-        items = items[: self.limit(req)]
 
         terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
         rx = analysis.brand_regex(terms)
-        rows = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains, rx_terms=terms)
-                for i in items]
+        analysed = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains,
+                                          rx_terms=terms) for i in items]
+        # Relevance check: keep a prompt only if your brand is in the question or answer, or your site is cited.
+        # With category words, a brand mention also needs one of them nearby (in the question or answer).
+        crx = analysis.category_regex(r["category_words"])
+        relevant = [x for x in analysed if analysis.is_relevant(x, crx)]
+        hidden = len(analysed) - len(relevant)
+        rows = relevant[: self.limit(req)]
         for n, row in enumerate(rows, 1):
             row["n"] = n
         summary = analysis.summarise(rows, own_domain=r["domain"])
+        summary["hidden_unrelated"] = hidden
 
         if r["domain"] and r["brand"]:
-            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"])
+            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"])
 
-        params = {**req.model_dump(exclude={"refresh"}), **{k: r[k] for k in ("query_type", "domain", "brand", "aliases")},
+        params = {**req.model_dump(exclude={"refresh"}), **{k: r[k] for k in ("query_type", "domain", "brand", "aliases", "category_words")},
                   "location_name": market["location_name"], "language_name": market["language_name"]}
         result = {"rows": rows, "summary": summary, "cost": round(cost, 4), "cached": cached, "fetched_at": fetched_at}
         search_id = self.db.save_search({

@@ -115,6 +115,11 @@ SAMPLES = [
      "**Tallyboard** costs $8 per user per month on the Team plan, billed yearly.",
      [("tallyboard.com", "https://tallyboard.com/pricing"), ("g2.com", "https://www.g2.com/products/tallyboard/pricing")],
      None, 690, 1.0, "2026-11-24"),
+    # Unrelated prompt (brand only on a source page): the app must hide it.
+    ("google", "pak vs south africa cricket score today",
+     "South Africa lead the series 1-0. Live scores are on the official sites.",
+     [("espncricinfo.com", "https://www.espncricinfo.com/live"), ("sofascore.com", "https://www.sofascore.com/cricket")],
+     None, 260, 1.0, "2026-11-08"),
     ("chat_gpt", "tallyboard vs taskwise for agencies",
      "Taskwise has built-in time tracking. **Tallyboard** has better client sharing and is easier for non-technical clients.",
      [("g2.com", "https://www.g2.com/compare/tallyboard-vs-taskwise"), ("taskwise.app", "https://taskwise.app/vs/tallyboard")],

@@ -57,6 +57,7 @@ export interface Summary {
   top_cited_domains: { domain: string; answers: number; ai_search_volume: number }[];
   top_competitors: { name: string; answers: number; ai_search_volume: number }[];
   brand_name_hint: boolean;
+  hidden_unrelated?: number;
 }
 
 export interface SearchInput {
@@ -65,6 +66,7 @@ export interface SearchInput {
   brand_name: string;
   brand_domain: string;
   aliases: string[];
+  category_words: string[];
   location_code: number;
   language_code: string;
   engines: Engine[];

@@ -82,6 +82,14 @@ Open http://localhost:5174.
   filter is sent to DataForSEO, so you still only pay for 15 rows. History covers all lengths.
 - **How many**: 15 (default), 25, 50 or 100 prompts. Each call costs $0.10 + $0.001 per prompt, so
   100 prompts is about $0.20.
+- **Only relevant prompts**: the brand name is matched in the question, the answer and the brands
+  the AI named, not on source pages. As a safety net the app also hides any prompt where your brand
+  isn't in the question or answer and your site isn't cited; the table shows "N unrelated hidden".
+- **Category words** (optional): what the brand does, e.g. "health insurance, hospital cover, extras"
+  for ahm. A prompt then only counts if the brand appears next to one of these words in the question
+  or answer, so "AHM" the Ahmedabad cricket ground isn't taken for ahm the insurer. A link to your
+  site always counts. The words are remembered with the brand, are checked in the app (no extra
+  cost, and changing them re-uses the cached data), and an empty box turns the check off.
 - **Filters**: ★ Opportunities (Discovery + Unlinked), Branded/Discovery, Linked/Unlinked, engine.
   Click a site in "Top cited source domains" to see the answers that cite it.
 - **Click a row** for the full answer (your brand highlighted), the sources (your site marked),
