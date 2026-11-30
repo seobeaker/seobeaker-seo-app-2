@@ -1,6 +1,7 @@
 export type Engine = "google" | "chat_gpt";
 export type LinkStatus = "linked" | "linked_not_named" | "unlinked" | "neither" | "unknown";
 export type PromptType = "branded" | "discovery";
+export type PromptLength = "long" | "short" | "any";
 
 export interface Market {
   location_code: number;
@@ -67,6 +68,8 @@ export interface SearchInput {
   location_code: number;
   language_code: string;
   engines: Engine[];
+  prompt_length: PromptLength;
+  limit: number;
   refresh?: boolean;
 }
 
@@ -118,6 +121,7 @@ export interface PastSearch {
   citation_rate: number | null;
   prompts: number;
   cost: number;
+  prompt_length: PromptLength;
 }
 
 export interface Compare {

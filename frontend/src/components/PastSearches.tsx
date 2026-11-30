@@ -98,6 +98,7 @@ export default function PastSearches({ markets, currentId, onOpen, onClose }: Pr
                   {p.location_name}{" "}
                   {p.engines.map((e) => <span key={e} className={"eb " + ENGINES[e].cls} style={{ marginLeft: 4 }}>{ENGINES[e].icon}</span>)}
                   {p.brand && p.domain && p.label !== p.brand && <> · brand “{p.brand}”</>}
+                  {p.prompt_length !== "any" && <> · {p.prompt_length === "long" ? "long-tail" : "short"}</>}
                 </span>
                 <span className="hint">
                   AI volume <b>{p.total_volume.toLocaleString()}</b> · Citation rate <b>{p.citation_rate == null ? "n/a" : `${Math.round(p.citation_rate)}%`}</b> · cost {money(p.cost)}

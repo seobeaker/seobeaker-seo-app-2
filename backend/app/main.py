@@ -51,6 +51,7 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
             "mock": settings.dataforseo_mock,
             "credentials_set": bool(settings.dataforseo_login and settings.dataforseo_password),
             "prompts_limit": settings.prompts_limit,
+            "long_tail_min_words": settings.long_tail_min_words,
             "cache_ttl_days": settings.cache_ttl_days,
         }
 
