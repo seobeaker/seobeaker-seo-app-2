@@ -171,8 +171,10 @@ class MentionsService:
         items = sorted(merged.values(), key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
         items = items[: self.s.prompts_limit]
 
-        rx = analysis.brand_regex(analysis.brand_terms(r["brand"], r["aliases"], r["domain"]))
-        rows = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains) for i in items]
+        terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
+        rx = analysis.brand_regex(terms)
+        rows = [analysis.analyse_item(i, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains, rx_terms=terms)
+                for i in items]
         for n, row in enumerate(rows, 1):
             row["n"] = n
         summary = analysis.summarise(rows, own_domain=r["domain"])

@@ -95,3 +95,40 @@ def test_brand_name_hint():
     rows = [run(item(answer="Some other words", sources=[{"rank": 1, "domain": "mybrandhq.com"}]),
                 brand="Wrongname", domain="mybrandhq.com") for _ in range(2)]
     assert a.summarise(rows, own_domain="mybrandhq.com")["brand_name_hint"] is True
+
+
+def test_brand_inside_web_address_is_not_a_mention():
+    # "ahm" only appears inside URLs/domains, never as a word: not named, so not "Unlinked"
+    for ans in ["Compare cover at https://www.compare.com.au/ahm-health-insurance today.",
+                "See [this review](https://www.finder.com.au/ahm) for details.",
+                "Sources: finder.com.au/health/ahm-review"]:
+        r = run(item(answer=ans, sources=[{"rank": 1, "domain": "finder.com.au"}]), brand="ahm", domain="ahm.com.au")
+        assert r["named_in_answer"] is False, ans
+        assert r["link_status"] == a.NEITHER, ans
+
+
+def test_own_address_written_in_answer_counts_as_link():
+    r = run(item(answer="ahm offers cheap cover, see ahm.com.au/cover for prices.", sources=[]),
+            brand="ahm", domain="ahm.com.au")
+    assert r["named_in_answer"] and r["linked_in_text"] and r["link_status"] == a.LINKED
+    r = run(item(answer="Prices are on [the website](https://www.ahm.com.au/health).", sources=[]),
+            brand="ahm", domain="ahm.com.au")
+    assert r["link_status"] == a.LINKED_NOT_NAMED
+
+
+def test_real_unlinked_mention_still_found():
+    r = run(item(answer="Popular funds include ahm, Bupa and Medibank (see bupa.com.au).",
+                 sources=[{"rank": 1, "domain": "bupa.com.au"}]), brand="ahm", domain="ahm.com.au")
+    assert r["link_status"] == a.UNLINKED
+
+
+def test_markdown_link_text_still_counts_as_name():
+    r = run(item(answer="Try [Notion](https://g2.com/notion) for notes.", sources=[]))
+    assert r["named_in_answer"] and r["link_status"] == a.UNLINKED
+
+
+def test_domain_like_brand_name_kept():
+    rx_terms = a.brand_terms("Monday.com", [], "monday.com")
+    r = a.analyse_item(item(answer="Many teams use Monday.com for this.", sources=[]), own_domain="mondayapp.io",
+                       rx=a.brand_regex(rx_terms), ignore=IGNORE, rx_terms=rx_terms)
+    assert r["named_in_answer"] is True

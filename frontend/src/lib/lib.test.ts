@@ -41,6 +41,16 @@ describe("renderAnswer", () => {
   });
 });
 
+describe("web addresses", () => {
+  it("does not treat a brand inside a URL or domain as a mention", () => {
+    const rx = brandRegex("ahm", [], "ahm.com.au")!;
+    expect("visit ahm.com.au today".match(rx)).toBeNull();
+    const html = renderAnswer("ahm is cheap, see https://compare.com.au/ahm-cover or ahm.com.au", rx);
+    expect(html).toContain("<mark>ahm</mark> is cheap");
+    expect(html.match(/<mark>/g)?.length).toBe(1);
+  });
+});
+
 describe("filters", () => {
   const rows = [
     row({ question: "a", prompt_type: "discovery", link_status: "unlinked", sources: [{ rank: 1, domain: "g2.com", url: null, title: null, own: false }] }),

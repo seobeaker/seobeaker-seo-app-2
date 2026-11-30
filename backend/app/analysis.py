@@ -55,7 +55,46 @@ def brand_regex(terms: list[str]) -> re.Pattern | None:
         words = [re.escape(w) for w in re.split(r"[\s\-]+", t) if w]
         # "Tally Board" also matches "Tallyboard" and "Tally-Board"
         parts.append(r"[\s\-]?".join(words))
-    return re.compile(r"(?<![\w])(?:" + "|".join(parts) + r")(?:['’]s)?(?![\w])", re.IGNORECASE)
+    # (?!\.[a-z]{2,}) stops "ahm" matching inside "ahm.com.au"
+    return re.compile(r"(?<![\w])(?:" + "|".join(parts) + r")(?:['’]s)?(?![\w])(?!\.[a-z]{2,})", re.IGNORECASE)
+
+
+_MD_LINK = re.compile(r"\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)")
+_URL = re.compile(r"(?:https?://|www\.)[^\s)\]>\"']+", re.IGNORECASE)
+_BARE_DOMAIN = re.compile(r"(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:/[^\s)\]>\"']*)?",
+                          re.IGNORECASE)
+
+
+def strip_links(text: str, own_domain: str, keep: set[str] = frozenset()) -> tuple[str, bool]:
+    """Remove web addresses from answer text so a brand word inside a URL isn't counted as a mention.
+
+    Markdown links keep their visible text. Returns (clean text, whether your own site's address
+    appeared in the text). `keep` = brand terms that are themselves domain-like (e.g. "Monday.com").
+    """
+    own_seen = False
+
+    def host_of(u: str) -> str:
+        return clean_domain(u)
+
+    def md(m: re.Match) -> str:
+        nonlocal own_seen
+        if own_domain and is_own(host_of(m.group(2)), own_domain):
+            own_seen = True
+        return " " + m.group(1) + " "
+
+    def url(m: re.Match) -> str:
+        nonlocal own_seen
+        token = m.group(0).rstrip(".,;:!?")
+        if token.lower() in keep:
+            return m.group(0)
+        if own_domain and is_own(host_of(token), own_domain):
+            own_seen = True
+        return " "
+
+    out = _MD_LINK.sub(md, text or "")
+    out = _URL.sub(url, out)
+    out = _BARE_DOMAIN.sub(url, out)
+    return out, own_seen
 
 
 def is_own(domain: str, own: str) -> bool:
@@ -72,17 +111,21 @@ def _source_domains(item: dict) -> list[dict]:
     return out
 
 
-def analyse_item(item: dict, *, own_domain: str, rx: re.Pattern | None, ignore: set[str]) -> dict:
+def analyse_item(item: dict, *, own_domain: str, rx: re.Pattern | None, ignore: set[str],
+                 rx_terms: list[str] | None = None) -> dict:
     question = item.get("question") or ""
     answer = item.get("answer") or ""
     entities = [e.get("title") or "" for e in (item.get("brand_entities") or []) if e]
 
     in_question = bool(rx and rx.search(question))
-    named = bool(rx and (rx.search(answer) or any(rx.fullmatch(e.strip()) or rx.search(e) for e in entities)))
+    keep = {t.lower() for t in (rx_terms or []) if looks_like_domain(t)}
+    answer_text, own_in_text = strip_links(answer, own_domain, keep)
+    named = bool(rx and (rx.search(answer_text) or any(rx.search(e) for e in entities)))
 
     links = _source_domains(item)
     own_links = [s for s in links if is_own(s.get("domain") or "", own_domain)]
-    linked = bool(own_links)
+    # Your web address written out in the answer counts as a link too.
+    linked = bool(own_links) or own_in_text
     if not own_domain:
         status = UNKNOWN
     elif linked and named:
@@ -123,6 +166,7 @@ def analyse_item(item: dict, *, own_domain: str, rx: re.Pattern | None, ignore: 
         "last_seen": item.get("last_response_at"),
         "prompt_type": "branded" if in_question else "discovery",
         "named_in_answer": named,
+        "linked_in_text": own_in_text,
         "link_status": status,
         "best_source_rank": min(ranks) if ranks else None,
         "your_urls": list(dict.fromkeys(s.get("url") for s in own_links if s.get("url"))),
