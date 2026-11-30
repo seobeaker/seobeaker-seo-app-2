@@ -33,6 +33,7 @@ class MentionsRequest(BaseModel):
     language_code: str = "en"
     engines: list[Engine] = Field(default_factory=lambda: ["google", "chat_gpt"], min_length=1)
     prompt_length: Literal["long", "short", "any"] = "long"
+    limit: int | None = Field(default=None, ge=1, le=100)  # None = PROMPTS_LIMIT
     refresh: bool = False
 
     @field_validator("aliases")
@@ -132,6 +133,9 @@ class MentionsService:
                 f"({m['language_name']}). ChatGPT data covers the United States in English only.", 400)
         return m
 
+    def limit(self, req: MentionsRequest) -> int:
+        return req.limit or self.s.prompts_limit
+
     def length_mode(self) -> str:
         # Remembered once the API refuses the word-count filter.
         return self.db.meta_get("length_filter_mode") or self.s.length_filter_mode
@@ -145,12 +149,12 @@ class MentionsService:
     def tasks(self, req: MentionsRequest, r: dict, mode: str | None = None) -> list[dict]:
         mode = mode or self.length_mode()
         base = {"location_code": req.location_code, "language_code": req.language_code,
-                "order_by": ["ai_search_volume,desc"], "limit": self.s.prompts_limit}
+                "order_by": ["ai_search_volume,desc"], "limit": self.limit(req)}
         f = self.length_filter(req.prompt_length)
         if f and mode == "api":
             base["filters"] = f
         elif f:
-            base["limit"] = self.s.local_fetch_limit
+            base["limit"] = min(1000, max(self.s.local_fetch_limit, self.limit(req) * 4))
         if len(req.engines) == 1:
             base["platform"] = req.engines[0]
         ents = self.entities(r)
@@ -202,7 +206,7 @@ class MentionsService:
                         merged[key] = it
         items = [i for i in merged.values() if self.length_ok(i.get("question") or "", req.prompt_length)]
         items = sorted(items, key=lambda i: int(i.get("ai_search_volume") or 0), reverse=True)
-        items = items[: self.s.prompts_limit]
+        items = items[: self.limit(req)]
 
         terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
         rx = analysis.brand_regex(terms)

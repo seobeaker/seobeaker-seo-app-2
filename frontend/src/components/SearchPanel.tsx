@@ -7,13 +7,12 @@ interface Props {
   markets: Market[];
   initial: SearchInput;
   busy: boolean;
-  limit: number;
   minWords: number;
   ttl: number;
   onRun: (p: SearchInput) => void;
 }
 
-export default function SearchPanel({ markets, initial, busy, limit, minWords, ttl, onRun }: Props) {
+export default function SearchPanel({ markets, initial, busy, minWords, ttl, onRun }: Props) {
   const [type, setType] = useState<"domain" | "brand">(initial.query_type);
   const [query, setQuery] = useState(initial.query);
   const [second, setSecond] = useState(initial.query_type === "domain" ? initial.brand_name : initial.brand_domain);
@@ -21,6 +20,7 @@ export default function SearchPanel({ markets, initial, busy, limit, minWords, t
   const [market, setMarket] = useState(`${initial.location_code}|${initial.language_code}`);
   const [engines, setEngines] = useState<Set<Engine>>(new Set(initial.engines));
   const [length, setLength] = useState<PromptLength>(initial.prompt_length);
+  const [limit, setLimit] = useState(initial.limit);
   const [estimate, setEstimate] = useState<number | null>(null);
   const edited = useRef(false);
 
@@ -33,6 +33,7 @@ export default function SearchPanel({ markets, initial, busy, limit, minWords, t
     setMarket(`${initial.location_code}|${initial.language_code}`);
     setEngines(new Set(initial.engines));
     setLength(initial.prompt_length);
+    setLimit(initial.limit);
     edited.current = !!initial.brand_name;
   }, [initial]);
 
@@ -50,6 +51,7 @@ export default function SearchPanel({ markets, initial, busy, limit, minWords, t
     language_code: m?.language_code ?? "en",
     engines: chosen,
     prompt_length: length,
+    limit,
   };
 
   // Prefill the brand name from a saved profile, or guess it from the domain.
@@ -70,8 +72,10 @@ export default function SearchPanel({ markets, initial, busy, limit, minWords, t
   const key = JSON.stringify(input);
   useEffect(() => {
     if (!input.query || !input.engines.length) { setEstimate(null); return; }
-    const t = setTimeout(() => api.estimate(input).then((e) => setEstimate(e.estimate_usd)).catch(() => setEstimate(null)), 250);
-    return () => clearTimeout(t);
+    let stale = false;  // ignore an older estimate that arrives after a newer one
+    const t = setTimeout(() => api.estimate(input).then((e) => { if (!stale) setEstimate(e.estimate_usd); })
+      .catch(() => { if (!stale) setEstimate(null); }), 250);
+    return () => { stale = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -159,6 +163,12 @@ export default function SearchPanel({ markets, initial, busy, limit, minWords, t
             <button type="button" aria-pressed={length === "long"} onClick={() => setLength("long")} title={`Questions with ${minWords} or more words`}>Long-tail {minWords}+ words</button>
             <button type="button" aria-pressed={length === "short"} onClick={() => setLength("short")} title={`Questions with 1 to ${minWords - 1} words`}>Short 1–{minWords - 1}</button>
           </div>
+        </div>
+        <div className="field" style={{ flex: "0 0 auto" }}>
+          <label htmlFor="limit">How many</label>
+          <select id="limit" value={limit} onChange={(e) => setLimit(+e.target.value)}>
+            {[...new Set([15, 25, 50, 100, limit])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} prompts</option>)}
+          </select>
         </div>
         <span className="spacer" />
         <button className="btn" type="submit" disabled={!canRun}>

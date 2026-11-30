@@ -80,6 +80,8 @@ Open http://localhost:5174.
 - **Prompts: Long-tail / Short**: Long-tail (4+ words, the default) shows the conversational
   questions people ask AI; Short (1–3 words) shows brand and head-term searches. The word-count
   filter is sent to DataForSEO, so you still only pay for 15 rows. History covers all lengths.
+- **How many**: 15 (default), 25, 50 or 100 prompts. Each call costs $0.10 + $0.001 per prompt, so
+  100 prompts is about $0.20.
 - **Filters**: ★ Opportunities (Discovery + Unlinked), Branded/Discovery, Linked/Unlinked, engine.
   Click a site in "Top cited source domains" to see the answers that cite it.
 - **Click a row** for the full answer (your brand highlighted), the sources (your site marked),

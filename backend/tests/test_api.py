@@ -151,6 +151,18 @@ def test_short_and_any(client):
     assert min(_words(any_)) <= 3 and max(_words(any_)) >= 4
 
 
+def test_number_of_prompts(client):
+    from app.services import MentionsRequest
+    svc = client.app.state.mentions
+    req = MentionsRequest(query="notion.so", **US, limit=50)
+    assert svc.tasks(req, svc.resolve(req))[0]["limit"] == 50
+    e = client.post("/api/estimate", json={"query": "notion.so", **US, "limit": 100}).json()
+    assert e["estimate_usd"] == 0.2
+    j = client.post("/api/mentions", json={"query": "notion.so", **US, "limit": 5}).json()
+    assert len(j["rows"]) == 5 and j["params"]["limit"] == 5
+    assert client.post("/api/mentions", json={"query": "notion.so", **US, "limit": 500}).status_code == 422
+
+
 def test_falls_back_to_local_filter_when_api_refuses(client, monkeypatch):
     from app import mock
     real = mock.respond

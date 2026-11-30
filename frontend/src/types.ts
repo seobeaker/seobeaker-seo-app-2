@@ -69,6 +69,7 @@ export interface SearchInput {
   language_code: string;
   engines: Engine[];
   prompt_length: PromptLength;
+  limit: number;
   refresh?: boolean;
 }
 
