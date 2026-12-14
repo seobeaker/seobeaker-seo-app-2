@@ -109,7 +109,7 @@ Open http://localhost:5174.
 - **Historical**: press *Load history* (one call per engine, about $0.12 each, then cached).
 - **Past checks** (rail icon): reopen any earlier check for free, filter by type, brand, keyword or country, pin,
   rename, and compare a check with the previous run of the same brand (new/dropped prompts, link changes).
-- **Light / dark**: the moon/sun icon at the bottom of the rail. Your choice is remembered in this browser.
+- **Light / dark**: the sun icon at the bottom of the rail (same as seo-app-1). Your choice is remembered in this browser.
 
 ## Cost
 
