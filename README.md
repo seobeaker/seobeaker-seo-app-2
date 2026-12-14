@@ -1,6 +1,17 @@
-# AI Brand Visibility Tracker
+# AI Visibility Lab (AI Brand Visibility Tracker)
 
-See how your brand shows up inside AI answers. Type a **domain** (or a brand name), pick a
+See how your brand shows up inside AI answers. Two checks, same look as seo-app-1 (icon rail, light/dark):
+
+- **Brand mentions**: the top prompts that mention you (below).
+- **Keyword visibility**: for up to 5 keywords (e.g. "health insurance"), the top prompts that *contain the keyword*,
+  whether or not you're in the answer. You get your **visibility** (% of answers that name you), **cited** rate,
+  **share of voice** against the other brands named, and **gaps**: prompts where a competitor is named and you aren't.
+  One DataForSEO call per keyword (the keyword is matched in the question only), so 3 keywords × 25 prompts ≈ $0.375.
+
+Every check of either kind is saved in **Past checks**: pin, rename, reopen free, refresh, or compare with the previous
+run of the same brand (for keyword checks: visibility change per keyword, prompts where you're newly named or dropped out).
+
+Brand mentions in detail: Type a **domain** (or a brand name), pick a
 **country** and the **AI engines** (Google AI Overviews, ChatGPT), and get the top **15 AI prompts**
 that mention you, from the [DataForSEO](https://dataforseo.com/) LLM Mentions API. Each prompt is tagged:
 
@@ -11,7 +22,7 @@ that mention you, from the [DataForSEO](https://dataforseo.com/) LLM Mentions AP
 
 Above the table: total AI search volume, citation rate, Branded vs Discovery, and the third‑party
 sites AI cites most (where to get featured). There's also a **Historical** view (monthly mentions
-since August 2025) and **Past searches** (every search is saved; reopen or compare for free).
+since August 2025) and **Past checks** (every check is saved; reopen or compare for free).
 
 ![Screenshot (mock data)](docs/screenshot.png)
 
@@ -96,8 +107,9 @@ Open http://localhost:5174.
   co‑mentioned brands and the follow‑up searches the AI ran.
 - **Copy table** (pastes into Excel/Sheets) and **Export CSV**.
 - **Historical**: press *Load history* (one call per engine, about $0.12 each, then cached).
-- **Past searches** (header button): reopen any earlier search for free, filter by brand or country,
-  compare the open search with an earlier run of the same brand (new/dropped prompts, link changes).
+- **Past checks** (rail icon): reopen any earlier check for free, filter by type, brand, keyword or country, pin,
+  rename, and compare a check with the previous run of the same brand (new/dropped prompts, link changes).
+- **Light / dark**: the sun icon at the bottom of the rail (same as seo-app-1). Your choice is remembered in this browser.
 
 ## Cost
 

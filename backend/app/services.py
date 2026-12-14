@@ -56,6 +56,19 @@ class MentionsRequest(BaseModel):
         return sorted(set(v))
 
 
+class KeywordRequest(MentionsRequest):
+    """Keyword visibility: every top prompt containing each keyword, mentioned or not."""
+    keywords: list[str] = Field(min_length=1, max_length=5)
+
+    @field_validator("keywords")
+    @classmethod
+    def _keywords(cls, v: list[str]) -> list[str]:
+        out = list(dict.fromkeys(" ".join(k.split())[:80] for k in v if k and k.strip()))
+        if not out:
+            raise ValueError("Add at least one keyword.")
+        return out
+
+
 class MarketService:
     def __init__(self, settings: Settings, db: Database, client: DataForSEOClient):
         self.s, self.db, self.client = settings, db, client
@@ -249,7 +262,7 @@ class MentionsService:
             "total_volume": summary["total_ai_search_volume"], "citation_rate": summary["citation_rate"],
             "prompts": len(rows), "cost": round(cost, 4), "params": params, "result": result,
         })
-        return {"id": search_id, "created_at": utcnow().isoformat(), "params": params, **result}
+        return {"id": search_id, "kind": "mentions", "created_at": utcnow().isoformat(), "params": params, **result}
 
     def length_ok(self, question: str, prompt_length: str) -> bool:
         n = len(question.split())
@@ -292,6 +305,121 @@ class MentionsService:
                 "location_name": market["location_name"], "cost": round(cost, 4), "cached": cached,
                 "fetched_at": fetched_at}
 
+    # ---- keyword visibility --------------------------------------------------
+    def keyword_tasks(self, req: KeywordRequest, r: dict, mode: str | None = None) -> list[dict]:
+        """One call per keyword. The keyword is matched in the question only, so the answers can name anyone."""
+        mode = mode or self.length_mode()
+        out = []
+        for kw in req.keywords:
+            t = {"target": [{"keyword": kw, "match_type": "word_match", "search_scope": ["question"]}],
+                 "location_code": req.location_code, "language_code": req.language_code,
+                 "order_by": ["ai_search_volume,desc"], "limit": self.limit(req)}
+            f = self.length_filter(req.prompt_length)
+            if f and mode == "api":
+                t["filters"] = f
+            elif f:
+                t["limit"] = min(1000, max(self.s.local_fetch_limit, self.limit(req) * 4))
+            if len(req.engines) == 1:
+                t["platform"] = req.engines[0]
+            if self.s.dataforseo_mock:  # lets the sample data put your brand in some answers
+                t["mock_brand"], t["mock_domain"] = r["brand"], r["domain"]
+            out.append(t)
+        return out
+
+    async def keyword_estimate(self, req: KeywordRequest) -> dict:
+        r = self.resolve(req)
+        tasks = self.keyword_tasks(req, r)
+        return {"estimate_usd": round(sum(self.estimate_for(1, t["limit"]) for t in tasks), 4), "calls": len(tasks),
+                "history_estimate_usd": 0, "resolved": r}
+
+    async def keyword_run(self, req: KeywordRequest) -> dict:
+        market = await self.check_market(req)
+        r = self.resolve(req)
+        tasks = self.keyword_tasks(req, r)
+        self.client.check_budget(sum(self.estimate_for(1, t["limit"]) for t in tasks))
+        terms = analysis.brand_terms(r["brand"], r["aliases"], r["domain"])
+        rx = analysis.brand_regex(terms)
+        cost, cached, fetched_at = 0.0, True, None
+        parts = []
+        i = 0
+        while i < len(tasks):
+            t, kw = tasks[i], req.keywords[i]
+            try:
+                res = await self.client.call(EP_SEARCH, t, estimate=self.estimate_for(1, t["limit"]), refresh=req.refresh)
+            except DataForSEOError as exc:
+                if "filters" in t and exc.status == 400:
+                    log.warning("DataForSEO refused the question length filter (%s); switching to local filtering", exc)
+                    self.db.meta_set("length_filter_mode", "local")
+                    tasks = self.keyword_tasks(req, r, mode="local")
+                    continue
+                raise
+            cost += res["cost"]
+            cached = cached and res["cached"]
+            fetched_at = max(filter(None, [fetched_at, res["fetched_at"]]))
+            merged: dict[tuple, dict] = {}
+            for block in res["result"] or []:
+                for it in (block or {}).get("items") or []:
+                    if not it or it.get("platform") not in req.engines:
+                        continue
+                    if not self.length_ok(it.get("question") or "", req.prompt_length):
+                        continue
+                    merged.setdefault((it.get("platform"), (it.get("question") or "").strip().lower()), it)
+            items = sorted(merged.values(), key=lambda x: int(x.get("ai_search_volume") or 0), reverse=True)
+            rows = [analysis.analyse_item(x, own_domain=r["domain"], rx=rx, ignore=self.s.ignore_domains, rx_terms=terms)
+                    for x in items][: self.limit(req)]
+            for n, row in enumerate(rows, 1):
+                row["n"] = n
+            parts.append({"keyword": kw, "rows": rows, "summary": analysis.keyword_summary(rows, brand=r["brand"])})
+            i += 1
+        overall = analysis.keyword_overall(parts)
+
+        if r["domain"] and r["brand"]:
+            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"])
+        params = {**req.model_dump(exclude={"refresh"}), **{k: r[k] for k in ("query_type", "domain", "brand", "aliases", "category_words")},
+                  "location_name": market["location_name"], "language_name": market["language_name"]}
+        result = {"keywords": parts, "summary": overall, "cost": round(cost, 4), "cached": cached, "fetched_at": fetched_at}
+        search_id = self.db.save_search({
+            "kind": "keyword", "label": r["domain"] if r["query_type"] == "domain" else r["brand"], "domain": r["domain"],
+            "brand": r["brand"], "location_code": req.location_code, "location_name": market["location_name"],
+            "language_code": req.language_code, "engines": req.engines,
+            "total_volume": overall["total_ai_search_volume"], "citation_rate": overall["cited_rate"],
+            "visibility": overall["visibility"], "prompts": overall["total"], "cost": round(cost, 4),
+            "params": params, "result": result,
+        })
+        return {"id": search_id, "kind": "keyword", "created_at": utcnow().isoformat(), "params": params, **result}
+
+    def compare_keyword(self, a: dict, b: dict) -> dict:
+        """a = newer, b = older. Per keyword: visibility change, new and dropped prompts, prompts where you appeared or dropped out."""
+        def key(row):
+            return (row["platform"], row["question"].strip().lower())
+
+        old = {p["keyword"].lower(): p for p in b["result"]["keywords"]}
+        out = []
+        for p in a["result"]["keywords"]:
+            q = old.get(p["keyword"].lower())
+            if not q:
+                out.append({"keyword": p["keyword"], "in_older": False})
+                continue
+            ra, rb = {key(x): x for x in p["rows"]}, {key(x): x for x in q["rows"]}
+            va, vb = p["summary"]["visibility"], q["summary"]["visibility"]
+            out.append({
+                "keyword": p["keyword"], "in_older": True,
+                "visibility_delta": None if va is None or vb is None else round(va - vb, 1),
+                "cited_delta": None if p["summary"]["cited_rate"] is None or q["summary"]["cited_rate"] is None
+                else round(p["summary"]["cited_rate"] - q["summary"]["cited_rate"], 1),
+                "new_prompts": [ra[k]["question"] for k in ra.keys() - rb.keys()],
+                "dropped_prompts": [rb[k]["question"] for k in rb.keys() - ra.keys()],
+                "now_named": [ra[k]["question"] for k in ra.keys() & rb.keys()
+                              if ra[k]["you"] in ("linked", "named") and rb[k]["you"] not in ("linked", "named")],
+                "no_longer_named": [ra[k]["question"] for k in ra.keys() & rb.keys()
+                                    if rb[k]["you"] in ("linked", "named") and ra[k]["you"] not in ("linked", "named")],
+            })
+        sa, sb = a["result"]["summary"], b["result"]["summary"]
+        delta = {k: (None if sa.get(k) is None or sb.get(k) is None else round(sa[k] - sb[k], 1))
+                 for k in ("visibility", "cited_rate", "gaps", "total_ai_search_volume")}
+        return {"kind": "keyword", "newer": {"id": a["id"], "created_at": a["created_at"]},
+                "older": {"id": b["id"], "created_at": b["created_at"]}, "keywords": out, "kpi_delta": delta}
+
     # ---- compare two saved runs ---------------------------------------------
     def compare(self, a_id: int, b_id: int) -> dict:
         a, b = self.db.get_search(a_id), self.db.get_search(b_id)
@@ -300,6 +428,10 @@ class MentionsService:
         # a = newer, b = older
         if a["created_at"] < b["created_at"]:
             a, b = b, a
+        if a["kind"] != b["kind"]:
+            raise DataForSEOError("Those two checks are different kinds, so they can't be compared.", 400)
+        if a["kind"] == "keyword":
+            return self.compare_keyword(a, b)
 
         def key(row):
             return (row["platform"], row["question"].strip().lower())
@@ -318,6 +450,7 @@ class MentionsService:
                 changed.append({"question": ra[k]["question"], "platform": ra[k]["platform"],
                                 "from": rb[k]["link_status"], "to": ra[k]["link_status"]})
         return {
+            "kind": "mentions",
             "newer": {"id": a["id"], "created_at": a["created_at"]},
             "older": {"id": b["id"], "created_at": b["created_at"]},
             "new_prompts": [ra[k] for k in ra.keys() - rb.keys()],

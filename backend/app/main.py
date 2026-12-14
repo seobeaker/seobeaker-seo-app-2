@@ -12,9 +12,17 @@ from . import analysis
 from .config import Settings, get_settings
 from .dataforseo import DataForSEOClient, DataForSEOError
 from .db import Database
-from .services import MarketService, MentionsRequest, MentionsService
+from pydantic import BaseModel, Field
+
+from .services import KeywordRequest, MarketService, MentionsRequest, MentionsService
 
 logging.basicConfig(level=logging.INFO)
+
+
+class SearchPatch(BaseModel):
+    """Rename or pin a saved check."""
+    label: str | None = Field(default=None, max_length=120)
+    pinned: bool | None = None
 
 
 def create_app(settings: Settings | None = None, client: DataForSEOClient | None = None) -> FastAPI:
@@ -86,16 +94,35 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def history(req: MentionsRequest, request: Request):
         return await request.app.state.mentions.history(req)
 
+    @app.post("/api/keyword-estimate")
+    async def keyword_estimate(req: KeywordRequest, request: Request):
+        return await request.app.state.mentions.keyword_estimate(req)
+
+    @app.post("/api/keyword-visibility")
+    async def keyword_visibility(req: KeywordRequest, request: Request):
+        return await request.app.state.mentions.keyword_run(req)
+
     @app.get("/api/searches")
-    async def searches(request: Request, q: str = "", location_code: int | None = None):
-        return request.app.state.db.list_searches(q.strip(), location_code)
+    async def searches(request: Request, q: str = "", location_code: int | None = None, kind: str = "",
+                       pinned: bool = False):
+        return request.app.state.db.list_searches(q.strip(), location_code, kind=kind, pinned_only=pinned)
+
+    @app.patch("/api/searches/{search_id}")
+    async def patch_search(search_id: int, body: SearchPatch, request: Request):
+        db: Database = request.app.state.db
+        if not db.get_search(search_id):
+            raise HTTPException(404, "Saved search not found.")
+        label = body.label.strip() if body.label is not None else None
+        db.update_search(search_id, label=label or None, pinned=body.pinned)
+        return {"ok": True}
 
     @app.get("/api/searches/{search_id}")
     async def get_search(search_id: int, request: Request):
         s = request.app.state.db.get_search(search_id)
         if not s:
             raise HTTPException(404, "Saved search not found.")
-        return {"id": s["id"], "created_at": s["created_at"], "params": s["params"], **s["result"], "cost": 0.0,
+        return {"id": s["id"], "kind": s["kind"], "label": s["label"], "pinned": s["pinned"],
+                "created_at": s["created_at"], "params": s["params"], **s["result"], "cost": 0.0,
                 "cached": True, "saved_cost": s["result"].get("cost", 0)}
 
     @app.delete("/api/searches/{search_id}")
