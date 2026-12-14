@@ -86,7 +86,8 @@ Open http://localhost:5174.
   Fix it if it's wrong ("CommBank") and add **aliases** ("CBA, Commonwealth Bank"). The app remembers
   the name and aliases for that domain. The domain is used to check links, the name to check the
   question and answer text, so they don't need to match.
-- **Country / engines**: the country list only offers markets that have every ticked engine. ChatGPT
+- **Country / engines**: with both engines ticked, every market is listed, ChatGPT markets first; a
+  Google-only market then runs on Google AI Overviews alone. Tick just one engine to see only its markets. ChatGPT
   covers 16 country/language pairs (US English and Spanish, UK, Canada English and French, Australia,
   India English and Hindi, France, Germany, Italy, Netherlands, Poland, Spain, Sweden, Japan); Google AI
   Overviews covers many more. The list comes from DataForSEO's free Locations endpoint, so new markets

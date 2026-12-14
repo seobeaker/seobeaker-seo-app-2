@@ -52,14 +52,17 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
     edited.current = !!initial.brand_name;
   }, [initial]);
 
-  // Engine-aware market list: only the country/language pairs that have every ticked engine.
-  const offered = useMemo(
-    () => (engines.size ? markets.filter((x) => [...engines].every((e) => x.platforms.includes(e))) : markets),
-    [markets, engines]);
+  // Engine-aware market list. One engine ticked: only the markets that have it (e.g. the 16 ChatGPT pairs).
+  // Both ticked: every market, ChatGPT ones first; a Google-only market then runs on Google AI Overviews alone.
+  const only = engines.size === 1 ? [...engines][0] : null;
+  const offered = useMemo(() => (only ? markets.filter((x) => x.platforms.includes(only)) : markets), [markets, only]);
+  const withGpt = offered.filter((x) => x.platforms.includes("chat_gpt"));
+  const googleOnly = offered.filter((x) => !x.platforms.includes("chat_gpt"));
   const gptCount = useMemo(() => markets.filter((x) => x.platforms.includes("chat_gpt")).length, [markets]);
   const m = useMemo(() => markets.find((x) => mkey(x) === market), [markets, market]);
   const available = m?.platforms ?? ["google"];
   const chosen = [...engines].filter((e) => available.includes(e)) as Engine[];
+  const dropped = [...engines].filter((e) => !available.includes(e)) as Engine[];
   const lang = m?.language_code ?? "en";
   const unit = spaceless.includes(lang) ? "characters" : "words";
   const minLen = unit === "characters" ? minChars : minWords;
@@ -69,10 +72,10 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
     if (!m || !offered.length || offered.some((x) => mkey(x) === market)) return;
     const next = offered.find((x) => x.location_code === m.location_code)
       ?? offered.find((x) => x.country_iso_code === "US" && x.language_code === "en") ?? offered[0];
-    const missing = [...engines].filter((e) => !m.platforms.includes(e)).map((e) => ENGINES[e].long).join(" and ");
+    const missing = only ? ENGINES[only].long : "";
     setNote(`${missing} has no data for ${m.location_name} · ${m.language_name}, so the country changed to ${next.location_name} · ${next.language_name}.`);
     setMarket(mkey(next));
-  }, [offered, m, market, engines]);
+  }, [offered, m, market, only]);
 
   const input: SearchInput = {
     query: query.trim(),
@@ -223,11 +226,18 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
       )}
       <div className="row">
         <div className="field" style={{ flex: "0 1 260px" }}>
-          <label htmlFor={fid("country")}>Country{engines.size > 0 && markets.length > 0 && <span className="lbl-n"> · {offered.length} with {[...engines].map((e) => ENGINES[e].name).join(" + ")}</span>}</label>
+          <label htmlFor={fid("country")}>Country{markets.length > 0 && <span className="lbl-n"> · {only ? `${offered.length} with ${ENGINES[only].name}` : `${offered.length} markets`}</span>}</label>
           <select id={fid("country")} value={market} onChange={(e) => pickMarket(e.target.value)}>
-            {(offered.length ? offered : markets).map((x) => (
-              <option key={mkey(x)} value={mkey(x)}>{x.location_name} · {x.language_name}</option>
-            ))}
+            {only || !withGpt.length || !googleOnly.length
+              ? offered.map((x) => <option key={mkey(x)} value={mkey(x)}>{x.location_name} · {x.language_name}</option>)
+              : <>
+                  <optgroup label="ChatGPT + Google AI Overviews">
+                    {withGpt.map((x) => <option key={mkey(x)} value={mkey(x)}>{x.location_name} · {x.language_name}</option>)}
+                  </optgroup>
+                  <optgroup label="Google AI Overviews only">
+                    {googleOnly.map((x) => <option key={mkey(x)} value={mkey(x)}>{x.location_name} · {x.language_name}</option>)}
+                  </optgroup>
+                </>}
             {m && !offered.some((x) => mkey(x) === market) && <option value={market}>{m.location_name} · {m.language_name}</option>}
           </select>
           {m?.responses_count ? <small className="mkt-hint" title="AI answers DataForSEO has collected for this country and language">{big(m.responses_count)} AI answers on file</small> : null}
@@ -235,13 +245,18 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
         <div className="field">
           <span className="lbl">AI engines</span>
           <div className="engines">
-            {(["google", "chat_gpt"] as Engine[]).map((e) => (
-              <label key={e} className="eng" title={e === "chat_gpt" ? `ChatGPT data covers ${gptCount} country/language pairs` : ""}>
-                <input type="checkbox" checked={engines.has(e)} onChange={() => toggle(e)} />
-                <span className={"eb " + ENGINES[e].cls}>{ENGINES[e].icon}</span> {ENGINES[e].long}
-                {e === "chat_gpt" && gptCount > 0 && <small>{gptCount} markets</small>}
-              </label>
-            ))}
+            {(["google", "chat_gpt"] as Engine[]).map((e) => {
+              const na = engines.has(e) && dropped.includes(e);
+              return (
+                <label key={e} className={"eng" + (na ? " na" : "")}
+                  title={na ? `${ENGINES[e].long} has no data for ${m?.location_name}. Untick ${ENGINES[e].name === "ChatGPT" ? "Google AI Overviews" : "ChatGPT"} to see only the markets that have it.`
+                    : e === "chat_gpt" ? `ChatGPT data covers ${gptCount} country/language pairs` : ""}>
+                  <input type="checkbox" checked={engines.has(e)} onChange={() => toggle(e)} />
+                  <span className={"eb " + ENGINES[e].cls}>{ENGINES[e].icon}</span> {ENGINES[e].long}
+                  {na ? <small>not in {m?.location_name}</small> : e === "chat_gpt" && gptCount > 0 && <small>{gptCount} markets</small>}
+                </label>
+              );
+            })}
           </div>
         </div>
         <div className="field">
@@ -266,6 +281,7 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
       <div className="estline">
         {!chosen.length ? <b>Pick at least one AI engine.</b> : kwMode && !input.keywords?.length ? <b>Add at least one keyword.</b> : (
           <>
+            {dropped.length > 0 && chosen.length > 0 && <span><b>{dropped.map((e) => ENGINES[e].long).join(", ")}</b> has no data for {m?.location_name}, so this check uses {chosen.map((e) => ENGINES[e].long).join(" + ")} only.</span>}
             <span><span className="gdot" />Estimated cost <b>{estimate != null ? `~${money(estimate)}` : "…"}</b> (free if cached)</span>
             {kwMode
               ? <span>One call per keyword: <b>{input.keywords!.length} × {limit} {length === "long" ? `long-tail (${minLen}+ ${unit})` : length === "short" ? `short (1–${minLen - 1} ${unit})` : ""} prompts</b>. You get every top prompt containing the keyword, <b>whether or not your brand is in the answer</b>. Cached for {ttl} days.</span>
