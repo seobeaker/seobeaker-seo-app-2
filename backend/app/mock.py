@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from datetime import date
+from datetime import date, timedelta
 
 MARKETS = [
     # (location_code, location_name, iso, [(language_name, language_code, platforms, responses_count)])
@@ -280,7 +280,9 @@ def _keyword_search(task: dict, keyword: str) -> dict:
                 "search_results": None,
                 "brand_entities": [{"position": j + 1, "title": n} for j, n in enumerate(names)] if p == "chat_gpt" and names else None,
                 "fan_out_queries": None, "ai_search_volume": v, "monthly_searches": _months(v, 1.1, question),
-                "first_response_at": "2025-10-01 08:00:00 +00:00", "last_response_at": "2026-11-28 10:00:00 +00:00",
+                # Spread the dates so the Last seen column and the Seen in filter have something to show.
+                "first_response_at": (date(2025, 9, 1) + timedelta(days=_h("f" + question + p) % 240)).isoformat() + " 08:00:00 +00:00",
+                "last_response_at": (date(2026, 12, 12) - timedelta(days=_h("l" + question + p) % 190)).isoformat() + " 10:00:00 +00:00",
             })
     rows = [r for r in rows if _passes(r, task.get("filters"))]
     rows.sort(key=lambda r: r["ai_search_volume"], reverse=True)

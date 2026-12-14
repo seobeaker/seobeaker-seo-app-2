@@ -92,6 +92,10 @@ Open http://localhost:5174.
   India English and Hindi, France, Germany, Italy, Netherlands, Poland, Spain, Sweden, Japan); Google AI
   Overviews covers many more. The list comes from DataForSEO's free Locations endpoint, so new markets
   appear by themselves. Under the list you see how many AI answers DataForSEO holds for that market.
+- **Last seen**: both prompt tables show when DataForSEO last saw each answer, with a dot (green within
+  30 days, blue within 90, amber older); hover for the first-seen date. Click the header to sort newest
+  first, and use **Seen in 30 days / 90 days / Any time** to hide old answers. CSV and Copy table include
+  First seen and Last seen as YYYY-MM-DD. No extra API cost: the dates come with every prompt.
 - **Other languages**: category words are saved per language. In Japanese (and Chinese or Thai), which
   don't put spaces between words, long-tail means 12+ characters (`LONG_TAIL_MIN_CHARS`), measured in the
   app, so a 15-prompt check there fetches 100 rows (~$0.20).

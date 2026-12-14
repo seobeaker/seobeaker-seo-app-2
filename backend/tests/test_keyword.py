@@ -103,3 +103,13 @@ def test_keyword_compare_and_kind_mismatch(client):
 def test_keyword_needs_a_keyword(client):
     r = client.post("/api/keyword-visibility", json={"query": "x.com", "keywords": ["  "], **US})
     assert r.status_code == 422
+
+
+def test_keyword_rows_keep_first_and_last_seen(client):
+    j = client.post("/api/keyword-visibility", json={"query": "notion.so", "location_code": 2840, "language_code": "en",
+                                                     "engines": ["google", "chat_gpt"], "keywords": ["project tools"]}).json()
+    rows = j["keywords"][0]["rows"]
+    assert rows and all(r["first_seen"] and r["last_seen"] for r in rows)
+    assert all(r["first_seen"] < r["last_seen"] for r in rows)
+    saved = client.get(f"/api/searches/{j['id']}").json()
+    assert saved["keywords"][0]["rows"][0]["last_seen"] == rows[0]["last_seen"]

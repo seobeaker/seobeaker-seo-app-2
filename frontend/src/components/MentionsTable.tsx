@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { alongside, dateShort, ENGINES, LINK, passes, toCSV, toTSV, type FilterKey } from "../lib/lib";
+import { alongside, ENGINES, LINK, passes, seenOk, sortRows, toCSV, toTSV, type FilterKey, type SeenWithin, type SortBy } from "../lib/lib";
 import type { Engine, Row } from "../types";
+import { LastSeen, LastSeenHead, SeenIn } from "./LastSeen";
 import Sparkline from "./Sparkline";
 
 interface Props {
@@ -26,7 +27,9 @@ const GROUPS: { key: FilterKey; label: string }[][] = [
 export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, onOpen, onRefresh, refreshCost, fileName, hidden }: Props) {
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [note, setNote] = useState("");
-  const shown = rows.filter((r) => passes(r, filters, src));
+  const [seen, setSeen] = useState<SeenWithin>("any");
+  const [sort, setSort] = useState<SortBy>("volume");
+  const shown = sortRows(rows.filter((r) => passes(r, filters, src) && seenOk(r.last_seen, seen)), sort);
 
   const toggle = (k: FilterKey) => {
     const n = new Set(filters);
@@ -65,6 +68,7 @@ export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, on
               ))}
             </span>
           ))}
+          <SeenIn rows={rows} value={seen} onChange={setSeen} />
         </div>
         <span className="spacer" />
         <span className="hint">
@@ -78,7 +82,7 @@ export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, on
           <thead>
             <tr>
               <th>#</th><th>Prompt</th><th>Engine</th><th>Type</th><th>Link status</th><th className="num">Your rank</th>
-              <th>Mentioned / cited alongside</th><th className="num">AI search vol.</th><th>Last seen</th>
+              <th>Mentioned / cited alongside</th><th className="num">AI search vol.</th><LastSeenHead sort={sort} onSort={setSort} />
             </tr>
           </thead>
           <tbody>
@@ -103,7 +107,7 @@ export default function MentionsTable({ rows, engines, hasDomain, src, onSrc, on
                       <Sparkline values={r.monthly_searches.map((m) => m.search_volume)} color={e.color} />
                     </div>
                   </td>
-                  <td className="mono" style={{ color: "var(--muted)" }}>{dateShort(r.last_seen)}</td>
+                  <td><LastSeen last={r.last_seen} first={r.first_seen} /></td>
                 </tr>
               );
             })}

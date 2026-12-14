@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ENGINES, money } from "../lib/lib";
+import { ENGINES, money, seenOk, sortRows, ymd, type SeenWithin, type SortBy } from "../lib/lib";
+import { LastSeen, LastSeenHead, SeenIn } from "./LastSeen";
 import type { Engine, KeywordResult, KeywordRow, YouStatus } from "../types";
 
 interface Props {
@@ -23,16 +24,18 @@ const isLinked = (r: KeywordRow) => r.you === "linked" || r.you === "linked_not_
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v)}%`);
 const escRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const HEAD = ["Keyword", "#", "Prompt", "Engine", "Your brand", "Gap", "Brands named", "AI search volume", "Your best rank"];
+const HEAD = ["Keyword", "#", "Prompt", "Engine", "Your brand", "Gap", "Brands named", "AI search volume", "Your best rank", "First seen", "Last seen"];
 function cells(kw: string, r: KeywordRow): (string | number)[] {
   return [kw, r.n, r.question, ENGINES[r.platform].long, YOU[r.you], r.gap ? "yes" : "", r.competitors.join(", "),
-    r.ai_search_volume, r.best_source_rank ?? ""];
+    r.ai_search_volume, r.best_source_rank ?? "", ymd(r.first_seen), ymd(r.last_seen)];
 }
 
 export default function KeywordResults({ result, brand, onOpen, onRefresh, refreshCost }: Props) {
   const [kw, setKw] = useState(result.keywords[0]?.keyword ?? "");
   const [filter, setFilter] = useState<F>("all");
   const [note, setNote] = useState("");
+  const [seen, setSeen] = useState<SeenWithin>("any");
+  const [sort, setSort] = useState<SortBy>("volume");
   useEffect(() => { setKw(result.keywords[0]?.keyword ?? ""); setFilter("all"); }, [result]);
 
   const part = result.keywords.find((k) => k.keyword === kw) ?? result.keywords[0];
@@ -40,7 +43,8 @@ export default function KeywordResults({ result, brand, onOpen, onRefresh, refre
   if (!part) return <section className="panel empty2">No keywords in this check.</section>;
   const s = part.summary;
   const engines = [...new Set(part.rows.map((r) => r.platform))] as Engine[];
-  const rows = part.rows.filter((r) => filter === "all" || (filter === "gaps" && r.gap) || (filter === "named" && isNamed(r)) || (filter === "linked" && isLinked(r)));
+  const rows = sortRows(part.rows.filter((r) => (filter === "all" || (filter === "gaps" && r.gap) || (filter === "named" && isNamed(r)) || (filter === "linked" && isLinked(r)))
+    && seenOk(r.last_seen, seen)), sort);
   const maxSov = s.share_of_voice[0]?.answers || 1;
 
   const tsv = () => [HEAD, ...rows.map((r) => cells(part.keyword, r))].map((c) => c.map((x) => String(x).replace(/[\t\n]/g, " ")).join("\t")).join("\n");
@@ -120,6 +124,7 @@ export default function KeywordResults({ result, brand, onOpen, onRefresh, refre
               <button key={k} type="button" className={k === "gaps" ? "gapb" : ""} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
             ))}
           </div>
+          <SeenIn rows={part.rows} value={seen} onChange={setSeen} />
           <span>Gap = another brand is named and {brand} isn't · <b>{s.gap_volume.toLocaleString()}</b> AI searches / month</span>
           {note && <span role="status">{note}</span>}
         </div>
@@ -127,7 +132,7 @@ export default function KeywordResults({ result, brand, onOpen, onRefresh, refre
           <table className="kt">
             <thead><tr>
               <th>#</th><th>Prompt</th>{engines.length > 1 && <th>Engine</th>}<th>{brand} in the answer</th>
-              <th>Brands the AI named</th><th className="num">AI search volume</th><th className="num">Your rank</th>
+              <th>Brands the AI named</th><th className="num">AI search volume</th><LastSeenHead sort={sort} onSort={setSort} /><th className="num">Your rank</th>
             </tr></thead>
             <tbody>
               {rows.map((r) => (
@@ -138,10 +143,11 @@ export default function KeywordResults({ result, brand, onOpen, onRefresh, refre
                   <td><span className={"st " + (r.gap ? "gap" : r.you)}>{r.gap ? "★ " : ""}{YOU[r.you]}</span></td>
                   <td className="along">{r.competitors.length ? r.competitors.join(", ") : <span style={{ color: "var(--muted)" }}>none</span>}</td>
                   <td className="num">{r.ai_search_volume.toLocaleString()}</td>
+                  <td><LastSeen last={r.last_seen} first={r.first_seen} /></td>
                   <td className="num">{r.best_source_rank ? `#${r.best_source_rank}` : <span style={{ color: "var(--muted)" }}>–</span>}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={7} className="empty2">No prompts match this filter.</td></tr>}
+              {!rows.length && <tr><td colSpan={8} className="empty2">No prompts match this filter.</td></tr>}
             </tbody>
           </table>
         </div>

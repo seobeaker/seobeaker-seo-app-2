@@ -46,6 +46,45 @@ export function dateShort(s: string | null): string {
   const d = new Date(s.replace(" +00:00", "Z").replace(" ", "T"));
   return isNaN(d.getTime()) ? s.slice(0, 10) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
+/** DataForSEO dates look like "2026-11-28 10:00:00 +00:00". */
+export function parseSeen(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const d = new Date(s.replace(" +00:00", "Z").replace(" ", "T"));
+  return isNaN(d.getTime()) ? null : d;
+}
+/** "2026-11-28" for exports, so Excel reads it as a date. */
+export const ymd = (s: string | null | undefined) => parseSeen(s)?.toISOString().slice(0, 10) ?? "";
+/** "28 Nov 2026" */
+export const dateLong = (s: string | null | undefined) =>
+  parseSeen(s)?.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) ?? "—";
+export function daysAgo(s: string | null | undefined, now = Date.now()): number | null {
+  const d = parseSeen(s);
+  return d ? Math.max(0, Math.floor((now - d.getTime()) / 864e5)) : null;
+}
+export function agoText(days: number | null): string {
+  if (days == null) return "";
+  if (days === 0) return "today";
+  if (days < 14) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  return `${Math.round(days / 30)} months ago`;
+}
+/** Dot colour: seen in the last 30 days, 30 to 90 days, or longer ago. */
+export const freshness = (days: number | null) => (days == null ? "none" : days <= 30 ? "new" : days <= 90 ? "mid" : "old");
+
+export type SeenWithin = "30" | "90" | "any";
+export const seenOk = (s: string | null | undefined, within: SeenWithin, now = Date.now()) => {
+  if (within === "any") return true;
+  const d = daysAgo(s, now);
+  return d != null && d <= Number(within);
+};
+export type SortBy = "volume" | "last";
+/** Newest last-seen first (no date last), or the API's order (AI search volume). */
+export function sortRows<T extends { last_seen: string | null; ai_search_volume: number }>(rows: T[], by: SortBy): T[] {
+  if (by === "volume") return rows;
+  const t = (r: T) => parseSeen(r.last_seen)?.getTime() ?? -Infinity;
+  return [...rows].sort((a, b) => t(b) - t(a) || b.ai_search_volume - a.ai_search_volume);
+}
+
 export function dateTime(s: string): string {
   const d = new Date(s);
   return isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -112,10 +151,10 @@ export function alongside(r: Row): { kind: string; items: string[] } {
     : { kind: "Cited with", items: r.co_cited_domains };
 }
 
-const HEAD = ["#", "Prompt", "Engine", "Type", "Link status", "Your best rank", "Alongside", "AI search volume", "Last seen", "Your URLs"];
+const HEAD = ["#", "Prompt", "Engine", "Type", "Link status", "Your best rank", "Alongside", "AI search volume", "First seen", "Last seen", "Your URLs"];
 function cells(r: Row): (string | number)[] {
   return [r.n, r.question, ENGINES[r.platform].long, r.prompt_type, LINK[r.link_status][0], r.best_source_rank ?? "",
-    alongside(r).items.join(", "), r.ai_search_volume, (r.last_seen ?? "").slice(0, 10), r.your_urls.join(" ")];
+    alongside(r).items.join(", "), r.ai_search_volume, ymd(r.first_seen), ymd(r.last_seen), r.your_urls.join(" ")];
 }
 export const toTSV = (rows: Row[]) => [HEAD, ...rows.map(cells)].map((c) => c.map((x) => String(x).replace(/[\t\n]/g, " ")).join("\t")).join("\n");
 export const toCSV = (rows: Row[]) =>
