@@ -21,6 +21,17 @@ EP_HISTORICAL = "ai_optimization/llm_mentions/historical/live"
 Engine = Literal["google", "chat_gpt"]
 ENGINE_NAMES = {"google": "Google AI Overviews", "chat_gpt": "ChatGPT"}
 HISTORY_START = (2025, 8)
+# Bump to make every install fetch the market list again on its next start (e.g. when DataForSEO adds markets).
+MARKETS_VERSION = "2"
+
+
+# Languages written without spaces between words.
+SPACELESS_LANGUAGES = {"ja", "zh", "zh-cn", "zh-tw", "th"}
+
+
+def match_type(term: str) -> str:
+    """word_match needs spaces around the word; Japanese/Chinese/Thai terms have none, so match the characters."""
+    return "partial_match" if analysis.is_spaceless(term) else "word_match"
 
 
 class MentionsRequest(BaseModel):
@@ -76,10 +87,12 @@ class MarketService:
     async def ensure(self, force: bool = False) -> None:
         stamp = self.db.meta_get("markets_fetched_at")
         fresh = stamp and utcnow() - datetime.fromisoformat(stamp) < timedelta(days=self.s.locations_ttl_days)
+        if self.db.meta_get("markets_version") != MARKETS_VERSION:
+            force = True  # a list saved by an older version of the app, e.g. when ChatGPT was US only
         if fresh and not force and self.db.markets():
             return
         res = await self.client.call(EP_LOCATIONS, None, method="GET", ttl_days=self.s.locations_ttl_days,
-                                     refresh=force)
+                                     refresh=bool(force))
         rows = []
         for loc in res["result"] or []:
             if not loc or not loc.get("location_code"):
@@ -92,17 +105,18 @@ class MarketService:
                 if isinstance(platforms, str):
                     platforms = [platforms]
                 # The docs say ChatGPT data exists for the United States / English only.
-                platforms = [p for p in platforms if p in ("google", "chat_gpt")]
-                if "chat_gpt" in platforms and not (loc["location_code"] == 2840 and code == "en"):
-                    platforms.remove("chat_gpt")
+                # Engines come straight from DataForSEO's list (ChatGPT is in 16 markets since Dec 2026).
+                platforms = [p for p in ("google", "chat_gpt") if p in platforms]
                 rows.append({
                     "location_code": int(loc["location_code"]), "location_name": loc.get("location_name") or "",
                     "country_iso_code": loc.get("country_iso_code"), "language_code": code,
                     "language_name": lang.get("language_name") or code, "platforms": platforms or ["google"],
+                    "responses_count": lang.get("responses_count"),
                 })
         if rows:
             self.db.replace_markets(rows)
             self.db.meta_set("markets_fetched_at", utcnow().isoformat())
+            self.db.meta_set("markets_version", MARKETS_VERSION)
 
     async def list(self) -> dict:
         await self.ensure()
@@ -122,14 +136,14 @@ class MentionsService:
         qtype = req.query_type or ("domain" if analysis.looks_like_domain(req.query) else "brand")
         if qtype == "domain":
             domain = analysis.clean_domain(req.query)
-            profile = self.db.brand_profile(domain) if domain else None
+            profile = self.db.brand_profile(domain, req.language_code) if domain else None
             brand = req.brand_name.strip() or (profile or {}).get("brand") or analysis.guess_brand(domain)
             aliases = req.aliases or ((profile or {}).get("aliases") or [])
         else:
             brand = req.query.strip()
             domain = analysis.clean_domain(req.brand_domain)
             aliases = req.aliases
-            profile = self.db.brand_profile(domain) if domain else None
+            profile = self.db.brand_profile(domain, req.language_code) if domain else None
         category = req.category_words if req.category_words is not None else ((profile or {}).get("category_words") or [])
         if qtype == "domain" and not domain:
             raise DataForSEOError("Enter a domain like example.com.", 400)
@@ -144,7 +158,7 @@ class MentionsService:
         for t in r["terms"]:
             # Only the prompt, the answer and ChatGPT's brand list. "any" also searches source pages and
             # follow-up queries, which pulls in unrelated prompts for short names (e.g. "ahm").
-            ents.append({"keyword": t, "match_type": "word_match",
+            ents.append({"keyword": t, "match_type": match_type(t),
                          "search_scope": ["question", "answer", "brand_entities"]})
         return ents[:10]
 
@@ -155,9 +169,12 @@ class MentionsService:
             raise DataForSEOError("That country/language isn't in DataForSEO's LLM Mentions list.", 400)
         missing = [e for e in req.engines if e not in m["platforms"]]
         if missing:
+            others = [f"{x['location_name']} ({x['language_name']})" for x in self.db.markets()
+                      if all(e in x["platforms"] for e in missing)]
             raise DataForSEOError(
                 f"{', '.join(ENGINE_NAMES[e] for e in missing)} data isn't available for {m['location_name']} "
-                f"({m['language_name']}). ChatGPT data covers the United States in English only.", 400)
+                f"({m['language_name']}). It is available for {len(others)} markets"
+                + (f", for example {', '.join(others[:4])}." if others else "."), 400)
         return m
 
     def limit(self, req: MentionsRequest) -> int:
@@ -167,8 +184,10 @@ class MentionsService:
         # Remembered once the API refuses the word-count filter.
         return self.db.meta_get("length_filter_mode") or self.s.length_filter_mode
 
-    def length_filter(self, prompt_length: str) -> list | None:
-        if prompt_length == "any":
+    def length_filter(self, prompt_length: str, language_code: str = "en") -> list | None:
+        """The API's word-count filter. None for Japanese, Chinese or Thai: the pattern counts spaces,
+        which those languages don't use, so their prompts are fetched in bulk and measured here instead."""
+        if prompt_length == "any" or language_code in SPACELESS_LANGUAGES:
             return None
         pattern = "%" + " %" * (max(2, self.s.long_tail_min_words) - 1)  # 4 words -> "% % % %"
         return ["question", "like" if prompt_length == "long" else "not_like", pattern]
@@ -177,11 +196,11 @@ class MentionsService:
         mode = mode or self.length_mode()
         base = {"location_code": req.location_code, "language_code": req.language_code,
                 "order_by": ["ai_search_volume,desc"], "limit": self.limit(req)}
-        f = self.length_filter(req.prompt_length)
+        f = self.length_filter(req.prompt_length, req.language_code)
         if f and mode == "api":
             base["filters"] = f
-        elif f:
-            base["limit"] = min(1000, max(self.s.local_fetch_limit, self.limit(req) * 4))
+        elif f or self.local_length(req):
+            base["limit"] = self.local_limit(req)
         if len(req.engines) == 1:
             base["platform"] = req.engines[0]
         ents = self.entities(r)
@@ -250,7 +269,7 @@ class MentionsService:
         summary["hidden_unrelated"] = hidden
 
         if r["domain"] and r["brand"]:
-            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"])
+            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"], req.language_code)
 
         params = {**req.model_dump(exclude={"refresh"}), **{k: r[k] for k in ("query_type", "domain", "brand", "aliases", "category_words")},
                   "location_name": market["location_name"], "language_name": market["language_name"]}
@@ -264,13 +283,20 @@ class MentionsService:
         })
         return {"id": search_id, "kind": "mentions", "created_at": utcnow().isoformat(), "params": params, **result}
 
+    def local_length(self, req: MentionsRequest) -> bool:
+        """Prompt length is measured here, not by the API (Japanese, Chinese, Thai)."""
+        return req.prompt_length != "any" and req.language_code in SPACELESS_LANGUAGES
+
+    def local_limit(self, req: MentionsRequest) -> int:
+        return min(1000, max(self.s.local_fetch_limit, self.limit(req) * 4))
+
     def length_ok(self, question: str, prompt_length: str) -> bool:
-        n = len(question.split())
-        if prompt_length == "long":
-            return n >= self.s.long_tail_min_words
-        if prompt_length == "short":
-            return n < self.s.long_tail_min_words
-        return True
+        """Long-tail = at least LONG_TAIL_MIN_WORDS words, or LONG_TAIL_MIN_CHARS characters in Japanese/Chinese/Thai."""
+        if prompt_length == "any":
+            return True
+        long_ = (analysis.length_units(question) >= self.s.long_tail_min_chars if analysis.is_spaceless(question)
+                 else len(question.split()) >= self.s.long_tail_min_words)
+        return long_ if prompt_length == "long" else not long_
 
     # ---- history -----------------------------------------------------------
     async def history(self, req: MentionsRequest) -> dict:
@@ -311,14 +337,14 @@ class MentionsService:
         mode = mode or self.length_mode()
         out = []
         for kw in req.keywords:
-            t = {"target": [{"keyword": kw, "match_type": "word_match", "search_scope": ["question"]}],
+            t = {"target": [{"keyword": kw, "match_type": match_type(kw), "search_scope": ["question"]}],
                  "location_code": req.location_code, "language_code": req.language_code,
                  "order_by": ["ai_search_volume,desc"], "limit": self.limit(req)}
-            f = self.length_filter(req.prompt_length)
+            f = self.length_filter(req.prompt_length, req.language_code)
             if f and mode == "api":
                 t["filters"] = f
-            elif f:
-                t["limit"] = min(1000, max(self.s.local_fetch_limit, self.limit(req) * 4))
+            elif f or self.local_length(req):
+                t["limit"] = self.local_limit(req)
             if len(req.engines) == 1:
                 t["platform"] = req.engines[0]
             if self.s.dataforseo_mock:  # lets the sample data put your brand in some answers
@@ -374,7 +400,7 @@ class MentionsService:
         overall = analysis.keyword_overall(parts)
 
         if r["domain"] and r["brand"]:
-            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"])
+            self.db.save_brand_profile(r["domain"], r["brand"], r["aliases"], r["category_words"], req.language_code)
         params = {**req.model_dump(exclude={"refresh"}), **{k: r[k] for k in ("query_type", "domain", "brand", "aliases", "category_words")},
                   "location_name": market["location_name"], "language_name": market["language_name"]}
         result = {"keywords": parts, "summary": overall, "cost": round(cost, 4), "cached": cached, "fetched_at": fetched_at}

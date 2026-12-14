@@ -14,7 +14,7 @@ from .dataforseo import DataForSEOClient, DataForSEOError
 from .db import Database
 from pydantic import BaseModel, Field
 
-from .services import KeywordRequest, MarketService, MentionsRequest, MentionsService
+from .services import SPACELESS_LANGUAGES, KeywordRequest, MarketService, MentionsRequest, MentionsService
 
 logging.basicConfig(level=logging.INFO)
 
@@ -60,6 +60,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
             "credentials_set": bool(settings.dataforseo_login and settings.dataforseo_password),
             "prompts_limit": settings.prompts_limit,
             "long_tail_min_words": settings.long_tail_min_words,
+            "long_tail_min_chars": settings.long_tail_min_chars,
+            "spaceless_languages": sorted(SPACELESS_LANGUAGES),
             "cache_ttl_days": settings.cache_ttl_days,
         }
 
@@ -77,9 +79,9 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         return await svc.list()
 
     @app.get("/api/brand-profile")
-    async def brand_profile(request: Request, domain: str):
+    async def brand_profile(request: Request, domain: str, language_code: str = "en"):
         d = analysis.clean_domain(domain)
-        p = request.app.state.db.brand_profile(d)
+        p = request.app.state.db.brand_profile(d, language_code)
         return p or {"domain": d, "brand": analysis.guess_brand(d), "aliases": [], "category_words": [], "guessed": True}
 
     @app.post("/api/estimate")

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { cleanDomain, ENGINES, guessBrand, looksLikeDomain, money } from "../lib/lib";
+import { big, cleanDomain, ENGINES, guessBrand, looksLikeDomain, money } from "../lib/lib";
 import type { Engine, Market, PromptLength, SearchInput } from "../types";
 
 interface Props {
@@ -9,11 +9,16 @@ interface Props {
   initial: SearchInput;
   busy: boolean;
   minWords: number;
+  /** Long-tail length in characters for Japanese, Chinese and Thai, which don't use spaces. */
+  minChars?: number;
+  spaceless?: string[];
   ttl: number;
   onRun: (p: SearchInput) => void;
 }
 
-export default function SearchPanel({ mode = "mentions", markets, initial, busy, minWords, ttl, onRun }: Props) {
+const mkey = (x: { location_code: number; language_code: string }) => `${x.location_code}|${x.language_code}`;
+
+export default function SearchPanel({ mode = "mentions", markets, initial, busy, minWords, minChars = 12, spaceless = ["ja", "zh", "th"], ttl, onRun }: Props) {
   const kwMode = mode === "keyword";
   const fid = (name: string) => (kwMode ? `k-${name}` : name); // both panels are on the page at once
   const [type, setType] = useState<"domain" | "brand">(initial.query_type);
@@ -28,6 +33,7 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
   const [keywords, setKeywords] = useState<string[]>(initial.keywords ?? []);
   const [kwDraft, setKwDraft] = useState("");
   const [estimate, setEstimate] = useState<number | null>(null);
+  const [note, setNote] = useState("");
   const edited = useRef(false);
 
   // Reload the panel when a past search is opened.
@@ -42,12 +48,31 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
     setLength(initial.prompt_length);
     setLimit(initial.limit);
     setKeywords(initial.keywords ?? []);
+    setNote("");
     edited.current = !!initial.brand_name;
   }, [initial]);
 
-  const m = useMemo(() => markets.find((x) => `${x.location_code}|${x.language_code}` === market), [markets, market]);
+  // Engine-aware market list: only the country/language pairs that have every ticked engine.
+  const offered = useMemo(
+    () => (engines.size ? markets.filter((x) => [...engines].every((e) => x.platforms.includes(e))) : markets),
+    [markets, engines]);
+  const gptCount = useMemo(() => markets.filter((x) => x.platforms.includes("chat_gpt")).length, [markets]);
+  const m = useMemo(() => markets.find((x) => mkey(x) === market), [markets, market]);
   const available = m?.platforms ?? ["google"];
   const chosen = [...engines].filter((e) => available.includes(e)) as Engine[];
+  const lang = m?.language_code ?? "en";
+  const unit = spaceless.includes(lang) ? "characters" : "words";
+  const minLen = unit === "characters" ? minChars : minWords;
+
+  // The picked market doesn't have a ticked engine: move to the nearest one that does and say so.
+  useEffect(() => {
+    if (!m || !offered.length || offered.some((x) => mkey(x) === market)) return;
+    const next = offered.find((x) => x.location_code === m.location_code)
+      ?? offered.find((x) => x.country_iso_code === "US" && x.language_code === "en") ?? offered[0];
+    const missing = [...engines].filter((e) => !m.platforms.includes(e)).map((e) => ENGINES[e].long).join(" and ");
+    setNote(`${missing} has no data for ${m.location_name} · ${m.language_name}, so the country changed to ${next.location_name} · ${next.language_name}.`);
+    setMarket(mkey(next));
+  }, [offered, m, market, engines]);
 
   const input: SearchInput = {
     query: query.trim(),
@@ -71,13 +96,24 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
     if (!d.includes(".")) { setSecond(guessBrand(d)); return; }
     setSecond(guessBrand(d));
     const t = setTimeout(() => {
-      api.brandProfile(d).then((p) => {
+      api.brandProfile(d, lang).then((p) => {
         if (edited.current) return;
         if (!p.guessed) { setSecond(p.brand); setAliases(p.aliases.join(", ")); setCategory((p.category_words ?? []).join(", ")); }
       }).catch(() => {});
     }, 350);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, type]);
+
+  // Category words are saved per language: picking another language loads the ones saved for it.
+  const pickMarket = (v: string) => {
+    setMarket(v); setNote("");
+    const next = markets.find((x) => mkey(x) === v);
+    const d = cleanDomain(type === "domain" ? query : second);
+    if (!next || next.language_code === lang || !d.includes(".")) return;
+    api.brandProfile(d, next.language_code)
+      .then((p) => setCategory(p.guessed ? "" : (p.category_words ?? []).join(", "))).catch(() => {});
+  };
 
   const key = JSON.stringify(input);
   useEffect(() => {
@@ -112,6 +148,7 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
     const n = new Set(engines);
     n.has(e) ? n.delete(e) : n.add(e);
     setEngines(n);
+    setNote("");
   };
 
   const addKeyword = (raw: string) => {
@@ -153,8 +190,8 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
           <input type="text" id={fid("aliases")} value={aliases} placeholder="e.g. CBA, Commonwealth Bank" onChange={(e) => setAliases(e.target.value)} />
         </div>
         {!kwMode && <div className="field f-sm">
-          <label htmlFor={fid("category")} title="Only keep answers that name your brand next to one of these words. A link to your site always counts.">
-            Category words (optional)
+          <label htmlFor={fid("category")} title="Only keep answers that name your brand next to one of these words. A link to your site always counts. Saved separately for each language.">
+            Category words in {m?.language_name ?? "English"} (optional)
           </label>
           <input type="text" id={fid("category")} value={category} placeholder="e.g. health insurance, hospital cover, extras"
             onChange={(e) => setCategory(e.target.value)} />
@@ -186,35 +223,32 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
       )}
       <div className="row">
         <div className="field" style={{ flex: "0 1 260px" }}>
-          <label htmlFor={fid("country")}>Country</label>
-          <select id={fid("country")} value={market} onChange={(e) => setMarket(e.target.value)}>
-            {markets.map((x) => (
-              <option key={`${x.location_code}|${x.language_code}`} value={`${x.location_code}|${x.language_code}`}>
-                {x.location_name} · {x.language_name}
-              </option>
+          <label htmlFor={fid("country")}>Country{engines.size > 0 && markets.length > 0 && <span className="lbl-n"> · {offered.length} with {[...engines].map((e) => ENGINES[e].name).join(" + ")}</span>}</label>
+          <select id={fid("country")} value={market} onChange={(e) => pickMarket(e.target.value)}>
+            {(offered.length ? offered : markets).map((x) => (
+              <option key={mkey(x)} value={mkey(x)}>{x.location_name} · {x.language_name}</option>
             ))}
+            {m && !offered.some((x) => mkey(x) === market) && <option value={market}>{m.location_name} · {m.language_name}</option>}
           </select>
+          {m?.responses_count ? <small className="mkt-hint" title="AI answers DataForSEO has collected for this country and language">{big(m.responses_count)} AI answers on file</small> : null}
         </div>
         <div className="field">
           <span className="lbl">AI engines</span>
           <div className="engines">
-            {(["google", "chat_gpt"] as Engine[]).map((e) => {
-              const ok = available.includes(e);
-              return (
-                <label key={e} className={"eng" + (ok ? "" : " off")} title={ok ? "" : "ChatGPT data is available for the United States (English) only"}>
-                  <input type="checkbox" checked={ok && engines.has(e)} disabled={!ok} onChange={() => toggle(e)} />
-                  <span className={"eb " + ENGINES[e].cls}>{ENGINES[e].icon}</span> {ENGINES[e].long}
-                  {e === "chat_gpt" && <small>{ok ? "US only" : "not available here"}</small>}
-                </label>
-              );
-            })}
+            {(["google", "chat_gpt"] as Engine[]).map((e) => (
+              <label key={e} className="eng" title={e === "chat_gpt" ? `ChatGPT data covers ${gptCount} country/language pairs` : ""}>
+                <input type="checkbox" checked={engines.has(e)} onChange={() => toggle(e)} />
+                <span className={"eb " + ENGINES[e].cls}>{ENGINES[e].icon}</span> {ENGINES[e].long}
+                {e === "chat_gpt" && gptCount > 0 && <small>{gptCount} markets</small>}
+              </label>
+            ))}
           </div>
         </div>
         <div className="field">
           <span className="lbl">Prompts</span>
           <div className="seg" role="group" aria-label="Prompt length">
-            <button type="button" aria-pressed={length === "long"} onClick={() => setLength("long")} title={`Questions with ${minWords} or more words`}>Long-tail {minWords}+ words</button>
-            <button type="button" aria-pressed={length === "short"} onClick={() => setLength("short")} title={`Questions with 1 to ${minWords - 1} words`}>Short 1–{minWords - 1}</button>
+            <button type="button" aria-pressed={length === "long"} onClick={() => setLength("long")} title={`Questions with ${minLen} or more ${unit}`}>Long-tail {minLen}+ {unit === "characters" ? "chars" : "words"}</button>
+            <button type="button" aria-pressed={length === "short"} onClick={() => setLength("short")} title={`Questions with 1 to ${minLen - 1} ${unit}`}>Short 1–{minLen - 1}</button>
           </div>
         </div>
         <div className="field" style={{ flex: "0 0 auto" }}>
@@ -228,13 +262,14 @@ export default function SearchPanel({ mode = "mentions", markets, initial, busy,
           {busy ? "Checking…" : "Check"} {estimate != null && !busy && <span className="cost">~{money(estimate)}</span>}
         </button>
       </div>
+      {note && <div className="mkt-note" role="status">{note}</div>}
       <div className="estline">
         {!chosen.length ? <b>Pick at least one AI engine.</b> : kwMode && !input.keywords?.length ? <b>Add at least one keyword.</b> : (
           <>
             <span><span className="gdot" />Estimated cost <b>{estimate != null ? `~${money(estimate)}` : "…"}</b> (free if cached)</span>
             {kwMode
-              ? <span>One call per keyword: <b>{input.keywords!.length} × {limit} {length === "long" ? `long-tail (${minWords}+ words)` : length === "short" ? `short (1–${minWords - 1} words)` : ""} prompts</b>. You get every top prompt containing the keyword, <b>whether or not your brand is in the answer</b>. Cached for {ttl} days.</span>
-              : <span>Up to <b>{limit} {length === "long" ? `long-tail prompts (${minWords}+ words)` : length === "short" ? `short prompts (1–${minWords - 1} words)` : "prompts"}</b> that mention you, sorted by AI search volume. Re-running within {ttl} days is free (cached).</span>}
+              ? <span>One call per keyword: <b>{input.keywords!.length} × {limit} {length === "long" ? `long-tail (${minLen}+ ${unit})` : length === "short" ? `short (1–${minLen - 1} ${unit})` : ""} prompts</b>. You get every top prompt containing the keyword, <b>whether or not your brand is in the answer</b>. Cached for {ttl} days.</span>
+              : <span>Up to <b>{limit} {length === "long" ? `long-tail prompts (${minLen}+ ${unit})` : length === "short" ? `short prompts (1–${minLen - 1} ${unit})` : "prompts"}</b> that mention you, sorted by AI search volume. Re-running within {ttl} days is free (cached).</span>}
           </>
         )}
       </div>

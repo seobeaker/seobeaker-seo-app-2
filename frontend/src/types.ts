@@ -10,6 +10,13 @@ export interface Market {
   language_name: string;
   country_iso_code: string | null;
   platforms: Engine[];
+  /** AI answers DataForSEO holds for this market (from the free locations list). */
+  responses_count?: number | null;
+}
+
+export interface Health {
+  ok: boolean; mock: boolean; credentials_set: boolean; prompts_limit: number; cache_ttl_days: number;
+  long_tail_min_words: number; long_tail_min_chars?: number; spaceless_languages?: string[];
 }
 
 export interface Source {

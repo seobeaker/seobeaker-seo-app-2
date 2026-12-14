@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS markets (
     language_name TEXT NOT NULL,
     country_iso_code TEXT,
     platforms_json TEXT NOT NULL,
+    responses_count INTEGER,
     PRIMARY KEY (location_code, language_code)
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -90,6 +91,9 @@ class Database:
             cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(brand_profiles)")}
             if "category_json" not in cols:  # databases made before category words existed
                 self._conn.execute("ALTER TABLE brand_profiles ADD COLUMN category_json TEXT NOT NULL DEFAULT '[]'")
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(markets)")}
+            if "responses_count" not in cols:  # how many AI answers DataForSEO holds for the market
+                self._conn.execute("ALTER TABLE markets ADD COLUMN responses_count INTEGER")
             cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(searches)")}
             # kind: "mentions" (prompts that mention you) or "keyword" (keyword visibility)
             for col, ddl in (("kind", "TEXT NOT NULL DEFAULT 'mentions'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
@@ -157,32 +161,28 @@ class Database:
         with self._lock:
             self._conn.execute("DELETE FROM markets")
             self._conn.executemany(
-                "INSERT OR REPLACE INTO markets VALUES (?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO markets(location_code, language_code, location_name, language_name,"
+                " country_iso_code, platforms_json, responses_count) VALUES (?,?,?,?,?,?,?)",
                 [
                     (r["location_code"], r["language_code"], r["location_name"], r["language_name"],
-                     r.get("country_iso_code"), json.dumps(r["platforms"]))
+                     r.get("country_iso_code"), json.dumps(r["platforms"]), r.get("responses_count"))
                     for r in rows
                 ],
             )
             self._conn.commit()
 
+    @staticmethod
+    def _market(r: sqlite3.Row) -> dict:
+        return {**{k: r[k] for k in ("location_code", "language_code", "location_name", "language_name",
+                                     "country_iso_code", "responses_count")}, "platforms": json.loads(r["platforms_json"])}
+
     def markets(self) -> list[dict]:
-        rows = self._all("SELECT * FROM markets ORDER BY location_name, language_name")
-        return [
-            {**{k: r[k] for k in ("location_code", "language_code", "location_name", "language_name",
-                                  "country_iso_code")}, "platforms": json.loads(r["platforms_json"])}
-            for r in rows
-        ]
+        return [self._market(r) for r in self._all("SELECT * FROM markets ORDER BY location_name, language_name")]
 
     def market(self, location_code: int, language_code: str) -> dict | None:
         rows = self._all("SELECT * FROM markets WHERE location_code = ? AND language_code = ?",
                          (location_code, language_code))
-        if not rows:
-            return None
-        r = rows[0]
-        return {"location_code": r["location_code"], "language_code": r["language_code"],
-                "location_name": r["location_name"], "language_name": r["language_name"],
-                "country_iso_code": r["country_iso_code"], "platforms": json.loads(r["platforms_json"])}
+        return self._market(rows[0]) if rows else None
 
     # ---- saved searches ----------------------------------------------------
     def save_search(self, row: dict) -> int:
@@ -245,15 +245,32 @@ class Database:
         self._exec("DELETE FROM searches WHERE id = ?", (search_id,))
 
     # ---- brand profiles ----------------------------------------------------
-    def brand_profile(self, domain: str) -> dict | None:
+    @staticmethod
+    def _category_by_language(raw: str | None) -> dict[str, list[str]]:
+        """Category words are kept per language ({"en": [...], "de": [...]}).
+        Profiles saved before that hold a plain list, which was English."""
+        v = json.loads(raw or "[]")
+        if isinstance(v, list):
+            return {"en": v} if v else {}
+        return {k: list(w) for k, w in (v or {}).items()}
+
+    def brand_profile(self, domain: str, language_code: str = "en") -> dict | None:
         rows = self._all("SELECT * FROM brand_profiles WHERE domain = ?", (domain,))
         if not rows:
             return None
         return {"domain": rows[0]["domain"], "brand": rows[0]["brand"], "aliases": json.loads(rows[0]["aliases_json"]),
-                "category_words": json.loads(rows[0]["category_json"] or "[]")}
+                "category_words": self._category_by_language(rows[0]["category_json"]).get(language_code, [])}
 
-    def save_brand_profile(self, domain: str, brand: str, aliases: list[str], category_words: list[str] | None = None) -> None:
+    def save_brand_profile(self, domain: str, brand: str, aliases: list[str], category_words: list[str] | None = None,
+                           language_code: str = "en") -> None:
+        """Saves the brand and aliases, and the category words for this language only (other languages are kept)."""
+        rows = self._all("SELECT category_json FROM brand_profiles WHERE domain = ?", (domain,))
+        by_lang = self._category_by_language(rows[0]["category_json"]) if rows else {}
+        if category_words:
+            by_lang[language_code] = category_words
+        else:
+            by_lang.pop(language_code, None)
         self._exec(
             "INSERT OR REPLACE INTO brand_profiles(domain, brand, aliases_json, category_json, updated_at) VALUES (?,?,?,?,?)",
-            (domain, brand, json.dumps(aliases), json.dumps(category_words or []), utcnow().isoformat()),
+            (domain, brand, json.dumps(aliases), json.dumps(by_lang), utcnow().isoformat()),
         )

@@ -73,3 +73,23 @@ describe("export", () => {
     expect(toCSV(r).split("\n")[1]).toContain('"say ""hi"", ok"');
   });
 });
+
+describe("brandRegex in other languages", () => {
+  it("matches a brand right next to Japanese text, and Japanese brand names", () => {
+    const rx = brandRegex("Notion", ["ノーション"], "notion.so")!;
+    expect("Notionのテンプレート".match(rx)).toEqual(["Notion"]);
+    expect("おすすめはノーションです".match(rx)).toEqual(["ノーション"]);
+    expect("Notional".match(rx)).toBeNull();
+    expect("Ahmé".match(brandRegex("Ahm", [], "")!)).toBeNull();
+  });
+});
+
+describe("lengthLabel and big", () => {
+  it("counts characters for Japanese and shortens large counts", async () => {
+    const { lengthLabel, big } = await import("./lib");
+    expect(lengthLabel("long", 12, "characters")).toBe("long-tail prompts (12+ characters)");
+    expect(lengthLabel("short", 4)).toBe("short prompts (1–3 words)");
+    expect(big(18518399)).toBe("19M");
+    expect(big(2210551)).toBe("2.2M");
+  });
+});

@@ -13,8 +13,17 @@ export const LINK: Record<LinkStatus, [string, string]> = {
   unknown: ["Unknown (add domain)", "c-neither"],
 };
 
-export const lengthLabel = (l: "long" | "short" | "any", min: number) =>
-  l === "long" ? `long-tail prompts (${min}+ words)` : l === "short" ? `short prompts (1–${min - 1} words)` : "all prompt lengths";
+/** Long-tail is counted in words, or in characters for Japanese, Chinese and Thai (pass unit "characters"). */
+export const lengthLabel = (l: "long" | "short" | "any", min: number, unit: "words" | "characters" = "words") =>
+  l === "long" ? `long-tail prompts (${min}+ ${unit})` : l === "short" ? `short prompts (1–${min - 1} ${unit})` : "all prompt lengths";
+
+/** Compact count: 18518399 -> "18.5M". */
+export const big = (n: number) =>
+  n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
+
+/** Letters of space-separated scripts (Latin with accents, Greek, Cyrillic, Devanagari). A brand only counts as a
+ * whole word when no such letter touches it; Japanese or Chinese text right next to it is fine ("Notionの"). */
+const WORD = "0-9A-Za-z_\\u00c0-\\u024f\\u0370-\\u03ff\\u0400-\\u04ff\\u0900-\\u097f";
 
 export const fmt = (n: number) =>
   n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n);
@@ -52,7 +61,7 @@ export function brandRegex(brand: string, aliases: string[], domain: string): Re
     .sort((a, b) => b.length - a.length)
     .map((t) => t.split(/[\s-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]?"));
   // the last lookahead stops "ahm" matching inside "ahm.com.au"
-  return new RegExp(`(?<![\\w])(?:${parts.join("|")})(?:['’]s)?(?![\\w])(?!\\.[a-z]{2,})`, "gi");
+  return new RegExp(`(?<![${WORD}])(?:${parts.join("|")})(?:['’]s)?(?![${WORD}])(?!\\.[a-z]{2,})`, "gi");
 }
 
 const URLISH = /((?:https?:\/\/|www\.)[^\s<]+|(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<]*)?)/i;

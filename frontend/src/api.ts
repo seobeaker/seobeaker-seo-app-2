@@ -1,4 +1,4 @@
-import type { CheckKind, Compare, Estimate, HistoryResult, KeywordCompare, KeywordResult, Market, MentionsResult, PastSearch, SearchInput, Usage } from "./types";
+import type { CheckKind, Health, Compare, Estimate, HistoryResult, KeywordCompare, KeywordResult, Market, MentionsResult, PastSearch, SearchInput, Usage } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, {
@@ -19,11 +19,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
 export const api = {
-  health: () => req<{ ok: boolean; mock: boolean; credentials_set: boolean; prompts_limit: number; cache_ttl_days: number; long_tail_min_words: number }>("/api/health"),
+  health: () => req<Health>("/api/health"),
   usage: () => req<Usage>("/api/usage"),
   markets: () => req<{ markets: Market[]; default: Market | null }>("/api/markets"),
-  brandProfile: (domain: string) =>
-    req<{ domain: string; brand: string; aliases: string[]; category_words?: string[]; guessed?: boolean }>(`/api/brand-profile?domain=${encodeURIComponent(domain)}`),
+  brandProfile: (domain: string, language_code = "en") =>
+    req<{ domain: string; brand: string; aliases: string[]; category_words?: string[]; guessed?: boolean }>(`/api/brand-profile?domain=${encodeURIComponent(domain)}&language_code=${encodeURIComponent(language_code)}`),
   estimate: (p: SearchInput) => req<Estimate>("/api/estimate", post(p)),
   mentions: (p: SearchInput) => req<MentionsResult>("/api/mentions", post(p)),
   history: (p: SearchInput) => req<HistoryResult>("/api/history", post(p)),

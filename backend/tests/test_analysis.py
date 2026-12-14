@@ -146,3 +146,34 @@ def test_category_words_tell_brands_apart():
     linked = {**cricket, "link_status": "linked_not_named", "named_in_answer": False}
     assert is_relevant(linked, crx)
     assert category_regex([]) is None and category_regex([" "]) is None
+
+
+def test_brand_matches_next_to_japanese_text():
+    from app.analysis import brand_regex
+    rx = brand_regex(["Notion", "ノーション"])
+    assert rx.search("Notionのテンプレートが人気です")       # Latin brand right before kana
+    assert rx.search("おすすめはノーションです")              # Japanese brand inside a sentence
+    assert not rx.search("Notional value")                    # still whole word in English
+    assert rx.search("Notion's pricing") and rx.search("die Notion-App")
+    assert not rx.search("visit notion.so today")
+
+
+def test_accented_letters_count_as_part_of_a_word():
+    from app.analysis import brand_regex, category_regex
+    rx = brand_regex(["Ahm"])
+    assert not rx.search("Ahmé") and rx.search("Ahm é")
+    crx = category_regex(["Krankenversicherung"])
+    assert crx.search("die beste Krankenversicherung für Studenten")
+    assert category_regex(["保険"]).search("おすすめの医療保険は")
+
+
+def test_japanese_competitor_names_are_kept():
+    from app.analysis import competitor_keys
+    row = {"co_mentioned_brands": ["ソニー", "Bose"], "co_cited_domains": []}
+    assert set(competitor_keys(row).values()) == {"ソニー", "Bose"}
+
+
+def test_length_units():
+    from app.analysis import is_spaceless, length_units
+    assert length_units("best cheap wireless earbuds") == 4
+    assert is_spaceless("おすすめ") and length_units("おすすめの イヤホン") == 9
