@@ -214,6 +214,17 @@ def _name_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
+def competitor_keys(row: dict) -> dict[str, str]:
+    """Other brands in one answer, keyed by a simple name key so "Planloop" and "planloop.io" are one brand."""
+    keys: dict[str, str] = {}
+    for c in row["co_mentioned_brands"]:
+        keys.setdefault(_name_key(c), c)
+    for d in row["co_cited_domains"]:
+        keys.setdefault(_name_key(d.split(".")[0]), guess_brand(d))
+    keys.pop("", None)
+    return keys
+
+
 def summarise(rows: list[dict], *, own_domain: str) -> dict:
     n = len(rows)
     vol_by = Counter()
@@ -235,11 +246,7 @@ def summarise(rows: list[dict], *, own_domain: str) -> dict:
     comp_vol = Counter()
     display: dict[str, str] = {}
     for r in rows:
-        keys = {}
-        for c in r["co_mentioned_brands"]:
-            keys.setdefault(_name_key(c), c)
-        for d in r["co_cited_domains"]:
-            keys.setdefault(_name_key(d.split(".")[0]), guess_brand(d))
+        keys = competitor_keys(r)
         for k, label in keys.items():
             if not k:
                 continue
@@ -265,4 +272,84 @@ def summarise(rows: list[dict], *, own_domain: str) -> dict:
                             for k, c in competitors.most_common(8)],
         # Domain is cited a lot but the name never matches: the brand name is probably wrong.
         "brand_name_hint": bool(own_domain and linked >= 2 and not any(r["named_in_answer"] for r in rows)),
+    }
+
+
+# ---- keyword visibility ------------------------------------------------------
+# Every prompt that contains a keyword, whether or not your brand is in the answer.
+YOU_LINKED, YOU_NAMED, YOU_LINKED_NOT_NAMED, YOU_MISSING = "linked", "named", "linked_not_named", "missing"
+_YOU_KEY = "\x00you"
+
+
+def you_status(row: dict) -> str:
+    s = row["link_status"]
+    if s == LINKED:
+        return YOU_LINKED
+    if s == UNLINKED or (s == UNKNOWN and row["named_in_answer"]):
+        return YOU_NAMED
+    if s == LINKED_NOT_NAMED:
+        return YOU_LINKED_NOT_NAMED
+    return YOU_MISSING
+
+
+def keyword_summary(rows: list[dict], *, brand: str) -> dict:
+    """Adds row["you"], row["competitors"], row["gap"] and returns the keyword's numbers.
+
+    Visibility = share of answers that name you. Cited = share that link to your site.
+    Gap = you are neither named nor linked, but at least one other brand is.
+    Share of voice = share of answers each brand appears in (named, or its site cited).
+    """
+    n = len(rows)
+    sov: Counter = Counter()
+    display: dict[str, str] = {}
+    for r in rows:
+        r["you"] = you_status(r)
+        keys = competitor_keys(r)
+        r["competitors"] = list(keys.values())
+        r["gap"] = r["you"] == YOU_MISSING and bool(keys)
+        for k, label in keys.items():
+            if k not in display or (display[k].islower() and not label.islower()):
+                display[k] = label
+            sov[k] += 1
+        if r["you"] != YOU_MISSING:
+            sov[_YOU_KEY] += 1
+    display[_YOU_KEY] = brand
+    ranked = sorted(sov.items(), key=lambda kv: (-kv[1], kv[0] != _YOU_KEY))
+    rank = next((i + 1 for i, (k, _) in enumerate(ranked) if k == _YOU_KEY), None)
+    named = [r for r in rows if r["you"] in (YOU_LINKED, YOU_NAMED)]
+    linked = [r for r in rows if r["you"] in (YOU_LINKED, YOU_LINKED_NOT_NAMED)]
+    gaps = [r for r in rows if r["gap"]]
+    vol = sum(r["ai_search_volume"] for r in rows)
+    return {
+        "total": n,
+        "total_ai_search_volume": vol,
+        "named": len(named),
+        "linked": len(linked),
+        "missing": sum(1 for r in rows if r["you"] == YOU_MISSING),
+        "gaps": len(gaps),
+        "visibility": round(len(named) / n * 100, 1) if n else None,
+        "cited_rate": round(len(linked) / n * 100, 1) if n else None,
+        "named_volume": sum(r["ai_search_volume"] for r in named),
+        "gap_volume": sum(r["ai_search_volume"] for r in gaps),
+        "share_of_voice": [{"name": display[k], "answers": c, "share": round(c / n * 100, 1) if n else 0,
+                            "you": k == _YOU_KEY} for k, c in ranked[:10]],
+        "your_rank": rank,
+        "brands_named": len(ranked),
+    }
+
+
+def keyword_overall(parts: list[dict]) -> dict:
+    """Totals across all the keywords of one check. A prompt counted under two keywords counts twice."""
+    total = sum(p["summary"]["total"] for p in parts)
+    named = sum(p["summary"]["named"] for p in parts)
+    linked = sum(p["summary"]["linked"] for p in parts)
+    return {
+        "keywords": len(parts),
+        "total": total,
+        "total_ai_search_volume": sum(p["summary"]["total_ai_search_volume"] for p in parts),
+        "named": named,
+        "linked": linked,
+        "gaps": sum(p["summary"]["gaps"] for p in parts),
+        "visibility": round(named / total * 100, 1) if total else None,
+        "cited_rate": round(linked / total * 100, 1) if total else None,
     }

@@ -211,7 +211,71 @@ def _passes(row: dict, f) -> bool:
     return True
 
 
+# Keyword visibility samples: "{k}" = the keyword. who = which brands the answer names
+# ("B" = your brand). linked = your site is a cited source.
+KW_TEMPLATES = [
+    ("what is the best {k} for small businesses", "BPT", True, 1.0),
+    ("is {k} worth paying for in 2026", "PT", False, 0.8),
+    ("cheapest {k} with a free plan", "BKT", False, 0.7),
+    ("how do i choose the right {k} for my team", "PW", False, 0.6),
+    ("{k} that works well for remote teams", "TBP", True, 0.5),
+    ("best {k} for beginners with no experience", "KP", False, 0.45),
+    ("which {k} has the best customer support", "PWT", False, 0.4),
+    ("simple {k} alternatives to the big brands", "BK", False, 0.35),
+    ("how much does {k} usually cost per month", "", True, 0.3),
+    ("{k} with the best mobile app reviews", "TK", False, 0.25),
+    ("what features should good {k} have", "PB", False, 0.2),
+    ("top rated {k} for agencies and freelancers", "WTP", False, 0.15),
+]
+KW_BRANDS = {"P": ("Planloop", "planloop.io"), "T": ("Taskwise", "taskwise.app"), "K": ("Kanbanly", "kanbanly.org"),
+             "W": ("Workfront Lite", "workfrontlite.com")}
+
+
+def _keyword_search(task: dict, keyword: str) -> dict:
+    brand = task.get("mock_brand") or SAMPLE_BRAND
+    domain = task.get("mock_domain") or ""
+    platform = task.get("platform")
+    loc = task.get("location_code", 2840)
+    base = 1500 + _h(keyword) % 4000
+    rows = []
+    for i, (q, who, linked, share) in enumerate(KW_TEMPLATES):
+        for p in ("google", "chat_gpt"):
+            if (platform and p != platform) or (p == "chat_gpt" and (loc != 2840 or i % 3)):
+                continue
+            # Vary who is named per keyword so each keyword looks different.
+            if (_h(keyword + q) % 3 == 0) and "B" in who:
+                who = who.replace("B", "")
+            names = [brand if c == "B" else KW_BRANDS[c][0] for c in who]
+            doms = [KW_BRANDS[c][1] for c in who if c != "B"]
+            sources = [("g2.com", "https://www.g2.com/")] + [(d, f"https://{d}/") for d in doms]
+            if linked and domain:
+                sources.insert(1, (domain, f"https://{domain}/"))
+            question = q.format(k=keyword)
+            answer = ("Good options include " + ", ".join(f"**{n}**" for n in names) + ". Compare price, support and integrations."
+                      if names else f"Prices for {keyword} vary from free plans to about $20 per user per month.")
+            v = max(10, round(base * share * (1 if p == "google" else 0.4) * (1 if loc == 2840 else 0.3)))
+            rows.append({
+                "platform": p, "model_name": "google_ai_overview" if p == "google" else "gpt-4o",
+                "question": question, "answer": answer,
+                "sources": [{"rank": j + 1, "position": j + 1, "domain": d, "url": u, "title": d.split(".")[0].capitalize()}
+                            for j, (d, u) in enumerate(sources)],
+                "search_results": None,
+                "brand_entities": [{"position": j + 1, "title": n} for j, n in enumerate(names)] if p == "chat_gpt" and names else None,
+                "fan_out_queries": None, "ai_search_volume": v, "monthly_searches": _months(v, 1.1, question),
+                "first_response_at": "2025-10-01 08:00:00 +00:00", "last_response_at": "2026-11-28 10:00:00 +00:00",
+            })
+    rows = [r for r in rows if _passes(r, task.get("filters"))]
+    rows.sort(key=lambda r: r["ai_search_volume"], reverse=True)
+    items = rows[: int(task.get("limit") or 100)]
+    result = [{"total_count": len(rows), "current_offset": 0, "search_after_token": None,
+               "items_count": len(items), "items": items}]
+    return _envelope("ai_optimization/llm_mentions/search_mentions/live", task, result, len(items))
+
+
 def _search(task: dict) -> dict:
+    target = task.get("target") or []
+    if len(target) == 1 and target[0].get("keyword") and target[0].get("search_scope") == ["question"]:
+        return _keyword_search(task, target[0]["keyword"])
     domain, brand = _target_names(task)
     platform = task.get("platform")
     loc = task.get("location_code", 2840)

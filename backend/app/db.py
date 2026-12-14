@@ -90,6 +90,12 @@ class Database:
             cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(brand_profiles)")}
             if "category_json" not in cols:  # databases made before category words existed
                 self._conn.execute("ALTER TABLE brand_profiles ADD COLUMN category_json TEXT NOT NULL DEFAULT '[]'")
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(searches)")}
+            # kind: "mentions" (prompts that mention you) or "keyword" (keyword visibility)
+            for col, ddl in (("kind", "TEXT NOT NULL DEFAULT 'mentions'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
+                             ("visibility", "REAL")):
+                if col not in cols:
+                    self._conn.execute(f"ALTER TABLE searches ADD COLUMN {col} {ddl}")
             self._conn.commit()
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -182,34 +188,50 @@ class Database:
     def save_search(self, row: dict) -> int:
         cur = self._exec(
             "INSERT INTO searches(created_at, label, domain, brand, location_code, location_name, language_code,"
-            " engines, total_volume, citation_rate, prompts, cost, params_json, result_json)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " engines, total_volume, citation_rate, prompts, cost, params_json, result_json, kind, visibility)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (utcnow().isoformat(), row["label"], row.get("domain"), row.get("brand"), row["location_code"],
              row["location_name"], row["language_code"], ",".join(row["engines"]), row["total_volume"],
              row.get("citation_rate"), row["prompts"], row["cost"], json.dumps(row["params"]),
-             json.dumps(row["result"])),
+             json.dumps(row["result"]), row.get("kind", "mentions"), row.get("visibility")),
         )
         return int(cur.lastrowid)
 
-    def list_searches(self, q: str = "", location_code: int | None = None, limit: int = 200) -> list[dict]:
+    def list_searches(self, q: str = "", location_code: int | None = None, limit: int = 200,
+                      kind: str = "", pinned_only: bool = False) -> list[dict]:
         sql = ("SELECT id, created_at, label, domain, brand, location_code, location_name, language_code, engines,"
-               " total_volume, citation_rate, prompts, cost, params_json FROM searches WHERE 1=1")
+               " total_volume, citation_rate, prompts, cost, kind, pinned, visibility, params_json FROM searches WHERE 1=1")
         params: list[Any] = []
         if q:
-            sql += " AND (label LIKE ? OR domain LIKE ? OR brand LIKE ?)"
-            params += [f"%{q}%"] * 3
+            sql += " AND (label LIKE ? OR domain LIKE ? OR brand LIKE ? OR params_json LIKE ?)"
+            params += [f"%{q}%"] * 4
         if location_code:
             sql += " AND location_code = ?"
             params.append(location_code)
-        sql += " ORDER BY id DESC LIMIT ?"
+        if kind:
+            sql += " AND kind = ?"
+            params.append(kind)
+        if pinned_only:
+            sql += " AND pinned = 1"
+        sql += " ORDER BY pinned DESC, id DESC LIMIT ?"
         params.append(limit)
         out = []
         for r in self._all(sql, tuple(params)):
             d = dict(r)
             d["engines"] = [e for e in d["engines"].split(",") if e]
-            d["prompt_length"] = json.loads(d.pop("params_json") or "{}").get("prompt_length", "any")
+            d["pinned"] = bool(d["pinned"])
+            p = json.loads(d.pop("params_json") or "{}")
+            d["prompt_length"] = p.get("prompt_length", "any")
+            d["keywords"] = p.get("keywords") or []
+            d["limit"] = p.get("limit")
             out.append(d)
         return out
+
+    def update_search(self, search_id: int, label: str | None = None, pinned: bool | None = None) -> None:
+        if label is not None:
+            self._exec("UPDATE searches SET label = ? WHERE id = ?", (label, search_id))
+        if pinned is not None:
+            self._exec("UPDATE searches SET pinned = ? WHERE id = ?", (int(pinned), search_id))
 
     def get_search(self, search_id: int) -> dict | None:
         rows = self._all("SELECT * FROM searches WHERE id = ?", (search_id,))
@@ -217,7 +239,7 @@ class Database:
             return None
         r = rows[0]
         return {"id": r["id"], "created_at": r["created_at"], "params": json.loads(r["params_json"]),
-                "result": json.loads(r["result_json"])}
+                "result": json.loads(r["result_json"]), "kind": r["kind"], "label": r["label"], "pinned": bool(r["pinned"])}
 
     def delete_search(self, search_id: int) -> None:
         self._exec("DELETE FROM searches WHERE id = ?", (search_id,))
