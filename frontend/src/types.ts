@@ -72,6 +72,7 @@ export interface SearchInput {
   engines: Engine[];
   prompt_length: PromptLength;
   limit: number;
+  keywords?: string[];
   refresh?: boolean;
 }
 
@@ -84,6 +85,8 @@ export interface Params extends SearchInput {
 
 export interface MentionsResult {
   id: number;
+  kind?: "mentions";
+  label?: string;
   created_at: string;
   params: Params;
   rows: Row[];
@@ -109,8 +112,15 @@ export interface HistoryResult {
   fetched_at: string | null;
 }
 
+export type CheckKind = "mentions" | "keyword";
+
 export interface PastSearch {
   id: number;
+  kind: CheckKind;
+  pinned: boolean;
+  visibility: number | null;
+  keywords: string[];
+  limit: number | null;
   created_at: string;
   label: string;
   domain: string | null;
@@ -127,6 +137,7 @@ export interface PastSearch {
 }
 
 export interface Compare {
+  kind?: "mentions";
   newer: { id: number; created_at: string };
   older: { id: number; created_at: string };
   new_prompts: Row[];
@@ -139,4 +150,57 @@ export interface Usage {
   spent_today_usd: number;
   spent_total_usd: number;
   cap_usd: number;
+}
+
+export type YouStatus = "linked" | "named" | "linked_not_named" | "missing";
+
+export interface KeywordRow extends Row {
+  you: YouStatus;
+  competitors: string[];
+  gap: boolean;
+}
+
+export interface KeywordSummary {
+  total: number;
+  total_ai_search_volume: number;
+  named: number;
+  linked: number;
+  missing: number;
+  gaps: number;
+  visibility: number | null;
+  cited_rate: number | null;
+  named_volume: number;
+  gap_volume: number;
+  share_of_voice: { name: string; answers: number; share: number; you: boolean }[];
+  your_rank: number | null;
+  brands_named: number;
+}
+
+export interface KeywordPart {
+  keyword: string;
+  rows: KeywordRow[];
+  summary: KeywordSummary;
+}
+
+export interface KeywordResult {
+  id: number;
+  kind: "keyword";
+  label?: string;
+  created_at: string;
+  params: Params & { keywords: string[] };
+  keywords: KeywordPart[];
+  summary: { keywords: number; total: number; total_ai_search_volume: number; named: number; linked: number; gaps: number; visibility: number | null; cited_rate: number | null };
+  cost: number;
+  cached: boolean;
+  fetched_at: string | null;
+  saved_cost?: number;
+}
+
+export interface KeywordCompare {
+  kind: "keyword";
+  newer: { id: number; created_at: string };
+  older: { id: number; created_at: string };
+  keywords: { keyword: string; in_older: boolean; visibility_delta?: number | null; cited_delta?: number | null;
+    new_prompts?: string[]; dropped_prompts?: string[]; now_named?: string[]; no_longer_named?: string[] }[];
+  kpi_delta: Record<string, number | null>;
 }
