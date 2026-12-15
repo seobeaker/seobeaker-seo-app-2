@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # Long-tail toggle: "long" prompts have at least this many words, "short" have fewer.
     long_tail_min_words: int = 4
+    # Japanese, Chinese and Thai have no spaces between words, so long-tail there means this many characters.
+    long_tail_min_chars: int = 12
     #   api   = DataForSEO filters by word count (question like "% % % %"), so you only pay for 15 rows
     #   local = fetch LOCAL_FETCH_LIMIT rows and filter in the app (fallback if the API filter is refused)
     length_filter_mode: str = "api"

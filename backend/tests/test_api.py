@@ -12,13 +12,29 @@ def test_health(client):
     assert j["ok"] and j["mock"] and j["prompts_limit"] == 15
 
 
-def test_markets_default_and_chatgpt_us_only(client):
+def test_markets_follow_dataforseo_platforms(client):
     j = client.get("/api/markets").json()
     assert j["default"]["country_iso_code"] == "AU"
     by = {(m["location_code"], m["language_code"]): m for m in j["markets"]}
     assert by[(2840, "en")]["platforms"] == ["google", "chat_gpt"]
-    assert by[(2036, "en")]["platforms"] == ["google"]
-    assert "chat_gpt" not in by[(2840, "es")]["platforms"]
+    # ChatGPT now covers 16 pairs, including Australia, US Spanish and Japan; New Zealand stays Google only.
+    assert by[(2036, "en")]["platforms"] == ["google", "chat_gpt"]
+    assert by[(2840, "es")]["platforms"] == ["google", "chat_gpt"]
+    assert by[(2392, "ja")]["platforms"] == ["google", "chat_gpt"]
+    assert by[(2554, "en")]["platforms"] == ["google"]
+    assert sum("chat_gpt" in m["platforms"] for m in j["markets"]) == 16
+    assert by[(2036, "en")]["responses_count"] == 18518399
+
+
+def test_old_us_only_market_list_is_refetched(client):
+    db = client.app.state.db
+    client.get("/api/markets")
+    # A list saved by the previous version: ChatGPT only in the US, no version stamp.
+    db.replace_markets([{"location_code": 2036, "location_name": "Australia", "country_iso_code": "AU",
+                         "language_code": "en", "language_name": "English", "platforms": ["google"]}])
+    db.meta_set("markets_version", "1")
+    by = {(m["location_code"], m["language_code"]): m for m in client.get("/api/markets").json()["markets"]}
+    assert "chat_gpt" in by[(2036, "en")]["platforms"] and len(by) > 1
 
 
 def test_mentions_domain_input(client):
@@ -43,11 +59,57 @@ def test_brand_input_without_domain_is_unknown(client):
     assert j["summary"]["citation_rate"] is None
 
 
-def test_chatgpt_rejected_outside_us(client):
-    r = client.post("/api/mentions", json={"query": "notion.so", **AU, "engines": ["chat_gpt"]})
-    assert r.status_code == 400 and "United States" in r.json()["detail"]
-    ok = client.post("/api/mentions", json={"query": "notion.so", **AU, "engines": ["google"]})
-    assert ok.status_code == 200 and {x["platform"] for x in ok.json()["rows"]} == {"google"}
+def test_chatgpt_in_new_markets_and_rejected_where_missing(client):
+    ok = client.post("/api/mentions", json={"query": "notion.so", **AU, "engines": ["chat_gpt"]})
+    assert ok.status_code == 200, ok.text
+    assert {x["platform"] for x in ok.json()["rows"]} == {"chat_gpt"}
+    nz = {"location_code": 2554, "language_code": "en"}
+    r = client.post("/api/mentions", json={"query": "notion.so", **nz, "engines": ["chat_gpt"]})
+    assert r.status_code == 400
+    d = r.json()["detail"]
+    assert "New Zealand" in d and "available for 16 markets" in d
+    g = client.post("/api/mentions", json={"query": "notion.so", **nz, "engines": ["google"]})
+    assert g.status_code == 200 and {x["platform"] for x in g.json()["rows"]} == {"google"}
+
+
+def test_japanese_market_measures_length_locally(client):
+    svc = client.app.state.mentions
+    from app.services import KeywordRequest, MentionsRequest
+    jp = {"location_code": 2392, "language_code": "ja"}
+    req = MentionsRequest(query="sony.jp", brand_name="ソニー", **jp, engines=["chat_gpt"], limit=15)
+    t = svc.tasks(req, svc.resolve(req))[0]
+    # No word-count filter (it counts spaces), more rows fetched and measured here instead.
+    assert "filters" not in t and t["limit"] == 100
+    kw = [e for e in t["target"] if e.get("keyword")]
+    assert kw[0]["keyword"] == "ソニー" and kw[0]["match_type"] == "partial_match"
+    kreq = KeywordRequest(query="sony.jp", keywords=["ワイヤレスイヤホン"], **jp, engines=["chat_gpt"])
+    kt = svc.keyword_tasks(kreq, svc.resolve(kreq))[0]
+    assert kt["target"][0]["match_type"] == "partial_match" and "filters" not in kt
+    # English keyword in an English market keeps the API filter and word matching.
+    en = MentionsRequest(query="sony.com", **US, engines=["chat_gpt"])
+    te = svc.tasks(en, svc.resolve(en))[0]
+    assert "filters" in te and all(e.get("match_type", "word_match") == "word_match" for e in te["target"])
+    assert svc.length_ok("おすすめのワイヤレスイヤホンを教えて", "long")
+    assert svc.length_ok("イヤホン", "short") and not svc.length_ok("イヤホン", "long")
+    assert svc.length_ok("best cheap wireless earbuds", "long")
+
+
+def test_category_words_are_kept_per_language(client):
+    db = client.app.state.db
+    db.save_brand_profile("ahm.com.au", "ahm", [], ["health insurance"], "en")
+    db.save_brand_profile("ahm.com.au", "ahm", [], ["Krankenversicherung"], "de")
+    assert db.brand_profile("ahm.com.au", "en")["category_words"] == ["health insurance"]
+    assert db.brand_profile("ahm.com.au", "de")["category_words"] == ["Krankenversicherung"]
+    assert db.brand_profile("ahm.com.au", "ja")["category_words"] == []
+    p = client.get("/api/brand-profile", params={"domain": "ahm.com.au", "language_code": "de"}).json()
+    assert p["category_words"] == ["Krankenversicherung"]
+    db.save_brand_profile("ahm.com.au", "ahm", [], [], "de")
+    assert db.brand_profile("ahm.com.au", "de")["category_words"] == []
+    assert db.brand_profile("ahm.com.au", "en")["category_words"] == ["health insurance"]
+    # Profiles saved before per-language words held a plain list: read as English.
+    db._exec("UPDATE brand_profiles SET category_json = ? WHERE domain = ?", ('["extras"]', "ahm.com.au"))
+    assert db.brand_profile("ahm.com.au")["category_words"] == ["extras"]
+    assert db.brand_profile("ahm.com.au", "de")["category_words"] == []
 
 
 def test_request_shape(client):

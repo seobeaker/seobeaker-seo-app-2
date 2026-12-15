@@ -14,6 +14,28 @@ NEITHER = "neither"
 UNKNOWN = "unknown"            # no domain given, cannot check links
 
 
+# Letters that make up a word in a space-separated language (Latin incl. accents, Greek, Cyrillic,
+# Devanagari). Used as the "whole word" edge instead of \w, because Python's \w also matches Japanese and
+# Chinese characters, and those languages don't put spaces between words: "Notionの" must still match.
+WORD_CHARS = r"0-9A-Za-z_\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u0900-\u097f"
+_NB = r"(?<![" + WORD_CHARS + r"])"   # not right after a letter
+_NA = r"(?![" + WORD_CHARS + r"])"    # not right before a letter
+# Scripts written without spaces between words: Thai, Japanese kana, CJK ideographs, half-width kana.
+_SPACELESS = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
+
+
+def is_spaceless(text: str) -> bool:
+    """True when the text has Japanese, Chinese or Thai characters (no spaces between words)."""
+    return bool(_SPACELESS.search(text or ""))
+
+
+def length_units(text: str) -> int:
+    """Words for space-separated text; characters (spaces ignored) for Japanese, Chinese or Thai."""
+    if is_spaceless(text):
+        return len(re.sub(r"\s+", "", text or ""))
+    return len((text or "").split())
+
+
 def clean_domain(value: str) -> str:
     v = (value or "").strip().lower()
     v = re.sub(r"^[a-z]+://", "", v)
@@ -56,7 +78,7 @@ def brand_regex(terms: list[str]) -> re.Pattern | None:
         # "Tally Board" also matches "Tallyboard" and "Tally-Board"
         parts.append(r"[\s\-]?".join(words))
     # (?!\.[a-z]{2,}) stops "ahm" matching inside "ahm.com.au"
-    return re.compile(r"(?<![\w])(?:" + "|".join(parts) + r")(?:['’]s)?(?![\w])(?!\.[a-z]{2,})", re.IGNORECASE)
+    return re.compile(_NB + r"(?:" + "|".join(parts) + r")(?:['’]s)?" + _NA + r"(?!\.[a-z]{2,})", re.IGNORECASE)
 
 
 _MD_LINK = re.compile(r"\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)")
@@ -192,7 +214,7 @@ def category_regex(words: list[str]) -> re.Pattern | None:
             parts.append(r"[\s\-]+".join(bits))
     if not parts:
         return None
-    return re.compile(r"(?<![\w])(?:" + "|".join(parts) + r")(?:s|es)?(?![\w])", re.IGNORECASE)
+    return re.compile(_NB + r"(?:" + "|".join(parts) + r")(?:s|es)?" + _NA, re.IGNORECASE)
 
 
 def is_relevant(row: dict, category: re.Pattern | None = None) -> bool:
@@ -211,7 +233,8 @@ def is_relevant(row: dict, category: re.Pattern | None = None) -> bool:
 
 
 def _name_key(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+    # Letters and digits in any script, so Japanese or accented names aren't reduced to "".
+    return re.sub(r"[\W_]+", "", (name or "").lower())
 
 
 def competitor_keys(row: dict) -> dict[str, str]:

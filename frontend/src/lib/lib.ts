@@ -13,8 +13,17 @@ export const LINK: Record<LinkStatus, [string, string]> = {
   unknown: ["Unknown (add domain)", "c-neither"],
 };
 
-export const lengthLabel = (l: "long" | "short" | "any", min: number) =>
-  l === "long" ? `long-tail prompts (${min}+ words)` : l === "short" ? `short prompts (1–${min - 1} words)` : "all prompt lengths";
+/** Long-tail is counted in words, or in characters for Japanese, Chinese and Thai (pass unit "characters"). */
+export const lengthLabel = (l: "long" | "short" | "any", min: number, unit: "words" | "characters" = "words") =>
+  l === "long" ? `long-tail prompts (${min}+ ${unit})` : l === "short" ? `short prompts (1–${min - 1} ${unit})` : "all prompt lengths";
+
+/** Compact count: 18518399 -> "18.5M". */
+export const big = (n: number) =>
+  n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
+
+/** Letters of space-separated scripts (Latin with accents, Greek, Cyrillic, Devanagari). A brand only counts as a
+ * whole word when no such letter touches it; Japanese or Chinese text right next to it is fine ("Notionの"). */
+const WORD = "0-9A-Za-z_\\u00c0-\\u024f\\u0370-\\u03ff\\u0400-\\u04ff\\u0900-\\u097f";
 
 export const fmt = (n: number) =>
   n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n);
@@ -37,6 +46,45 @@ export function dateShort(s: string | null): string {
   const d = new Date(s.replace(" +00:00", "Z").replace(" ", "T"));
   return isNaN(d.getTime()) ? s.slice(0, 10) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
+/** DataForSEO dates look like "2026-11-28 10:00:00 +00:00". */
+export function parseSeen(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const d = new Date(s.replace(" +00:00", "Z").replace(" ", "T"));
+  return isNaN(d.getTime()) ? null : d;
+}
+/** "2026-11-28" for exports, so Excel reads it as a date. */
+export const ymd = (s: string | null | undefined) => parseSeen(s)?.toISOString().slice(0, 10) ?? "";
+/** "28 Nov 2026" */
+export const dateLong = (s: string | null | undefined) =>
+  parseSeen(s)?.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) ?? "—";
+export function daysAgo(s: string | null | undefined, now = Date.now()): number | null {
+  const d = parseSeen(s);
+  return d ? Math.max(0, Math.floor((now - d.getTime()) / 864e5)) : null;
+}
+export function agoText(days: number | null): string {
+  if (days == null) return "";
+  if (days === 0) return "today";
+  if (days < 14) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  return `${Math.round(days / 30)} months ago`;
+}
+/** Dot colour: seen in the last 30 days, 30 to 90 days, or longer ago. */
+export const freshness = (days: number | null) => (days == null ? "none" : days <= 30 ? "new" : days <= 90 ? "mid" : "old");
+
+export type SeenWithin = "30" | "90" | "any";
+export const seenOk = (s: string | null | undefined, within: SeenWithin, now = Date.now()) => {
+  if (within === "any") return true;
+  const d = daysAgo(s, now);
+  return d != null && d <= Number(within);
+};
+export type SortBy = "volume" | "last";
+/** Newest last-seen first (no date last), or the API's order (AI search volume). */
+export function sortRows<T extends { last_seen: string | null; ai_search_volume: number }>(rows: T[], by: SortBy): T[] {
+  if (by === "volume") return rows;
+  const t = (r: T) => parseSeen(r.last_seen)?.getTime() ?? -Infinity;
+  return [...rows].sort((a, b) => t(b) - t(a) || b.ai_search_volume - a.ai_search_volume);
+}
+
 export function dateTime(s: string): string {
   const d = new Date(s);
   return isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -52,7 +100,7 @@ export function brandRegex(brand: string, aliases: string[], domain: string): Re
     .sort((a, b) => b.length - a.length)
     .map((t) => t.split(/[\s-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]?"));
   // the last lookahead stops "ahm" matching inside "ahm.com.au"
-  return new RegExp(`(?<![\\w])(?:${parts.join("|")})(?:['’]s)?(?![\\w])(?!\\.[a-z]{2,})`, "gi");
+  return new RegExp(`(?<![${WORD}])(?:${parts.join("|")})(?:['’]s)?(?![${WORD}])(?!\\.[a-z]{2,})`, "gi");
 }
 
 const URLISH = /((?:https?:\/\/|www\.)[^\s<]+|(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<]*)?)/i;
@@ -103,10 +151,10 @@ export function alongside(r: Row): { kind: string; items: string[] } {
     : { kind: "Cited with", items: r.co_cited_domains };
 }
 
-const HEAD = ["#", "Prompt", "Engine", "Type", "Link status", "Your best rank", "Alongside", "AI search volume", "Last seen", "Your URLs"];
+const HEAD = ["#", "Prompt", "Engine", "Type", "Link status", "Your best rank", "Alongside", "AI search volume", "First seen", "Last seen", "Your URLs"];
 function cells(r: Row): (string | number)[] {
   return [r.n, r.question, ENGINES[r.platform].long, r.prompt_type, LINK[r.link_status][0], r.best_source_rank ?? "",
-    alongside(r).items.join(", "), r.ai_search_volume, (r.last_seen ?? "").slice(0, 10), r.your_urls.join(" ")];
+    alongside(r).items.join(", "), r.ai_search_volume, ymd(r.first_seen), ymd(r.last_seen), r.your_urls.join(" ")];
 }
 export const toTSV = (rows: Row[]) => [HEAD, ...rows.map(cells)].map((c) => c.map((x) => String(x).replace(/[\t\n]/g, " ")).join("\t")).join("\n");
 export const toCSV = (rows: Row[]) =>

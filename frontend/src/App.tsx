@@ -8,7 +8,7 @@ import PastChecks from "./components/PastChecks";
 import SearchPanel from "./components/SearchPanel";
 import SummaryCards from "./components/SummaryCards";
 import { brandRegex, dateTime, ENGINES, lengthLabel, money } from "./lib/lib";
-import type { HistoryResult, KeywordResult, Market, MentionsResult, Params, Row, SearchInput, Usage } from "./types";
+import type { Health, HistoryResult, KeywordResult, Market, MentionsResult, Params, Row, SearchInput, Usage } from "./types";
 
 type View = "mentions" | "keyword" | "past";
 type Theme = "light" | "dark";
@@ -53,7 +53,7 @@ const Icon = {
 };
 
 export default function App() {
-  const [health, setHealth] = useState<{ mock: boolean; credentials_set: boolean; prompts_limit: number; cache_ttl_days: number; long_tail_min_words: number } | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [view, setViewState] = useState<View>(initialView);
@@ -100,7 +100,7 @@ export default function App() {
     refreshUsage();
     api.markets().then((m) => {
       setMarkets(m.markets);
-      // Both engines stay ticked; the panel greys out any the country doesn't have.
+      // Both engines stay ticked; the country list only offers markets that have the ticked engines.
       if (m.default) {
         const loc = { location_code: m.default.location_code, language_code: m.default.language_code };
         setInitial((i) => ({ ...i, ...loc }));
@@ -175,6 +175,10 @@ export default function App() {
   const krx = useMemo(() => (kp ? brandRegex(kp.brand, kp.aliases, kp.domain) : null), [kp]);
   const minWords = health?.long_tail_min_words ?? 4;
   const ttl = health?.cache_ttl_days ?? 7;
+  const minChars = health?.long_tail_min_chars ?? 12;
+  const spaceless = health?.spaceless_languages ?? ["ja", "zh", "th"];
+  const lenLabel = (q: Params) => spaceless.includes(q.language_code)
+    ? lengthLabel(q.prompt_length ?? "any", minChars, "characters") : lengthLabel(q.prompt_length ?? "any", minWords);
 
   const banner = (r: { created_at: string; saved_cost?: number; label?: string; params: Params }, onRefresh: () => void) =>
     r.saved_cost !== undefined && (
@@ -221,7 +225,7 @@ export default function App() {
           {/* Both check screens stay mounted, so a half-filled form survives switching screens. */}
           <div className="view" hidden={view !== "mentions"}>
               {result && banner(result, () => last && run({ ...last, refresh: true }))}
-              <SearchPanel markets={markets} initial={initial} busy={busy} minWords={minWords} ttl={ttl} onRun={run} />
+              <SearchPanel markets={markets} initial={initial} busy={busy} minWords={minWords} minChars={minChars} spaceless={spaceless} ttl={ttl} onRun={run} />
 
               {!result && !busy && (
                 <section className="panel hero">
@@ -239,7 +243,7 @@ export default function App() {
                   <div className="viewbar">
                     <h2>{p.query_type === "domain" ? p.domain : p.brand} in AI answers</h2>
                     <span className="meta">
-                      {p.location_name} · {p.engines.map((e) => ENGINES[e].long).join(" + ")} · {lengthLabel(p.prompt_length ?? "any", minWords)} ·{" "}
+                      {p.location_name} · {p.engines.map((e) => ENGINES[e].long).join(" + ")} · {lenLabel(p)} ·{" "}
                       {result.saved_cost !== undefined ? "saved check, reopened free"
                         : result.cached ? `from cache (free) · data from ${result.fetched_at ? dateTime(result.fetched_at) : "—"}`
                         : `cost ${money(result.cost)}`}
@@ -273,7 +277,7 @@ export default function App() {
 
           <div className="view" hidden={view !== "keyword"}>
               {kResult && banner(kResult, () => kLast && runKeyword({ ...kLast, refresh: true }))}
-              <SearchPanel mode="keyword" markets={markets} initial={kInitial} busy={kBusy} minWords={minWords} ttl={ttl} onRun={runKeyword} />
+              <SearchPanel mode="keyword" markets={markets} initial={kInitial} busy={kBusy} minWords={minWords} minChars={minChars} spaceless={spaceless} ttl={ttl} onRun={runKeyword} />
 
               {!kResult && !kBusy && (
                 <section className="panel hero">
@@ -291,7 +295,7 @@ export default function App() {
                   <div className="viewbar">
                     <h2>{kp.query_type === "domain" ? kp.domain : kp.brand} · keyword visibility</h2>
                     <span className="meta">
-                      {kp.location_name} · {kp.engines.map((e) => ENGINES[e].long).join(" + ")} · {lengthLabel(kp.prompt_length ?? "any", minWords)} ·{" "}
+                      {kp.location_name} · {kp.engines.map((e) => ENGINES[e].long).join(" + ")} · {lenLabel(kp)} ·{" "}
                       {kResult.saved_cost !== undefined ? "saved check, reopened free"
                         : kResult.cached ? "from cache (free)" : `cost ${money(kResult.cost)}`}
                       {kResult.summary.visibility != null && <> · named in <b>{Math.round(kResult.summary.visibility)}%</b> of {kResult.summary.total} answers overall</>}

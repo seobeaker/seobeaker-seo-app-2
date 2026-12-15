@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { alongside, dateShort, ENGINES, LINK, renderAnswer } from "../lib/lib";
+import { alongside, dateLong, ENGINES, LINK, renderAnswer } from "../lib/lib";
 import type { Row, Source } from "../types";
 import Sparkline from "./Sparkline";
 
@@ -49,7 +49,7 @@ export default function MentionDrawer({ row: r, brand, rx, onClose }: Props) {
         <div className="dmeta hint">
           <span>AI search volume <b>{r.ai_search_volume.toLocaleString()}</b></span>
           <Sparkline values={r.monthly_searches.map((m) => m.search_volume)} color={e.color} />
-          <span>First seen {dateShort(r.first_seen)} · last seen {dateShort(r.last_seen)}</span>
+          <span>First seen {dateLong(r.first_seen)} · last seen {dateLong(r.last_seen)}</span>
         </div>
 
         {r.link_status === "unlinked" && (

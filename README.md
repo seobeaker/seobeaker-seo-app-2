@@ -86,8 +86,19 @@ Open http://localhost:5174.
   Fix it if it's wrong ("CommBank") and add **aliases** ("CBA, Commonwealth Bank"). The app remembers
   the name and aliases for that domain. The domain is used to check links, the name to check the
   question and answer text, so they don't need to match.
-- **Country / engines**: ChatGPT data exists for the United States (English) only, so it is greyed
-  out elsewhere.
+- **Country / engines**: with both engines ticked, every market is listed, ChatGPT markets first; a
+  Google-only market then runs on Google AI Overviews alone. Tick just one engine to see only its markets. ChatGPT
+  covers 16 country/language pairs (US English and Spanish, UK, Canada English and French, Australia,
+  India English and Hindi, France, Germany, Italy, Netherlands, Poland, Spain, Sweden, Japan); Google AI
+  Overviews covers many more. The list comes from DataForSEO's free Locations endpoint, so new markets
+  appear by themselves. Under the list you see how many AI answers DataForSEO holds for that market.
+- **Last seen**: both prompt tables show when DataForSEO last saw each answer, with a dot (green within
+  30 days, blue within 90, amber older); hover for the first-seen date. Click the header to sort newest
+  first, and use **Seen in 30 days / 90 days / Any time** to hide old answers. CSV and Copy table include
+  First seen and Last seen as YYYY-MM-DD. No extra API cost: the dates come with every prompt.
+- **Other languages**: category words are saved per language. In Japanese (and Chinese or Thai), which
+  don't put spaces between words, long-tail means 12+ characters (`LONG_TAIL_MIN_CHARS`), measured in the
+  app, so a 15-prompt check there fetches 100 rows (~$0.20).
 - **Prompts: Long-tail / Short**: Long-tail (4+ words, the default) shows the conversational
   questions people ask AI; Short (1–3 words) shows brand and head-term searches. The word-count
   filter is sent to DataForSEO, so you still only pay for 15 rows. History covers all lengths.

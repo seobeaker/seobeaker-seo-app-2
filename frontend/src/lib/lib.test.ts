@@ -73,3 +73,54 @@ describe("export", () => {
     expect(toCSV(r).split("\n")[1]).toContain('"say ""hi"", ok"');
   });
 });
+
+describe("brandRegex in other languages", () => {
+  it("matches a brand right next to Japanese text, and Japanese brand names", () => {
+    const rx = brandRegex("Notion", ["ノーション"], "notion.so")!;
+    expect("Notionのテンプレート".match(rx)).toEqual(["Notion"]);
+    expect("おすすめはノーションです".match(rx)).toEqual(["ノーション"]);
+    expect("Notional".match(rx)).toBeNull();
+    expect("Ahmé".match(brandRegex("Ahm", [], "")!)).toBeNull();
+  });
+});
+
+describe("lengthLabel and big", () => {
+  it("counts characters for Japanese and shortens large counts", async () => {
+    const { lengthLabel, big } = await import("./lib");
+    expect(lengthLabel("long", 12, "characters")).toBe("long-tail prompts (12+ characters)");
+    expect(lengthLabel("short", 4)).toBe("short prompts (1–3 words)");
+    expect(big(18518399)).toBe("19M");
+    expect(big(2210551)).toBe("2.2M");
+  });
+});
+
+describe("last seen helpers", () => {
+  it("parses DataForSEO dates, ages them and filters/sorts", async () => {
+    const { ymd, daysAgo, freshness, seenOk, sortRows, agoText } = await import("./lib");
+    const now = Date.parse("2026-12-15T00:00:00Z");
+    expect(ymd("2026-11-28 10:00:00 +00:00")).toBe("2026-11-28");
+    expect(ymd(null)).toBe("");
+    expect(daysAgo("2026-12-12 10:00:00 +00:00", now)).toBe(2);
+    expect(freshness(2)).toBe("new");
+    expect(freshness(45)).toBe("mid");
+    expect(freshness(120)).toBe("old");
+    expect(freshness(null)).toBe("none");
+    expect(agoText(2)).toBe("2 days ago");
+    expect(seenOk("2026-11-01 10:00:00 +00:00", "30", now)).toBe(false);
+    expect(seenOk("2026-11-01 10:00:00 +00:00", "90", now)).toBe(true);
+    expect(seenOk(null, "90", now)).toBe(false);
+    expect(seenOk(null, "any", now)).toBe(true);
+    const rows = [
+      { q: "a", last_seen: "2026-10-01 00:00:00 +00:00", ai_search_volume: 900 },
+      { q: "b", last_seen: null, ai_search_volume: 800 },
+      { q: "c", last_seen: "2026-12-01 00:00:00 +00:00", ai_search_volume: 100 },
+    ];
+    expect(sortRows(rows, "last").map((r) => r.q)).toEqual(["c", "a", "b"]);
+    expect(sortRows(rows, "volume")).toBe(rows);
+  });
+  it("puts First seen and Last seen in the CSV", async () => {
+    const { toCSV } = await import("./lib");
+    const head = toCSV([]).split("\n")[0];
+    expect(head).toContain("First seen,Last seen");
+  });
+});

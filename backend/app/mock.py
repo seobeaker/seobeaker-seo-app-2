@@ -11,19 +11,38 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from datetime import date
+from datetime import date, timedelta
 
 MARKETS = [
-    # (location_code, location_name, iso, [(language_name, language_code)], platforms)
-    (2036, "Australia", "AU", [("English", "en")], ["google"]),
-    (2124, "Canada", "CA", [("English", "en"), ("French", "fr")], ["google"]),
-    (2276, "Germany", "DE", [("German", "de")], ["google"]),
-    (2356, "India", "IN", [("English", "en")], ["google"]),
-    (2554, "New Zealand", "NZ", [("English", "en")], ["google"]),
-    (2702, "Singapore", "SG", [("English", "en")], ["google"]),
-    (2826, "United Kingdom", "GB", [("English", "en")], ["google"]),
-    (2840, "United States", "US", [("English", "en"), ("Spanish", "es")], ["google", "chat_gpt"]),
+    # (location_code, location_name, iso, [(language_name, language_code, platforms, responses_count)])
+    # ChatGPT pairs match DataForSEO's December 2026 list (16 location/language pairs).
+    (2036, "Australia", "AU", [("English", "en", ["google", "chat_gpt"], 18518399)]),
+    (2124, "Canada", "CA", [("English", "en", ["google", "chat_gpt"], 9120334), ("French", "fr", ["google", "chat_gpt"], 2210551)]),
+    (2250, "France", "FR", [("French", "fr", ["google", "chat_gpt"], 12004118)]),
+    (2276, "Germany", "DE", [("German", "de", ["google", "chat_gpt"], 14650272)]),
+    (2356, "India", "IN", [("English", "en", ["google", "chat_gpt"], 16330790), ("Hindi", "hi", ["google", "chat_gpt"], 1408113)]),
+    (2380, "Italy", "IT", [("Italian", "it", ["google", "chat_gpt"], 7702840)]),
+    (2392, "Japan", "JP", [("Japanese", "ja", ["google", "chat_gpt"], 8150926)]),
+    (2528, "Netherlands", "NL", [("Dutch", "nl", ["google", "chat_gpt"], 4380207)]),
+    (2554, "New Zealand", "NZ", [("English", "en", ["google"], 2104566)]),
+    (2372, "Ireland", "IE", [("English", "en", ["google"], 1630420)]),
+    (2076, "Brazil", "BR", [("Portuguese", "pt", ["google"], 7310255)]),
+    (2484, "Mexico", "MX", [("Spanish", "es", ["google"], 5120874)]),
+    (2710, "South Africa", "ZA", [("English", "en", ["google"], 1290033)]),
+    (2616, "Poland", "PL", [("Polish", "pl", ["google", "chat_gpt"], 3990012)]),
+    (2702, "Singapore", "SG", [("English", "en", ["google"], 3011987)]),
+    (2724, "Spain", "ES", [("Spanish", "es", ["google", "chat_gpt"], 9861403)]),
+    (2752, "Sweden", "SE", [("Swedish", "sv", ["google", "chat_gpt"], 2650731)]),
+    (2826, "United Kingdom", "GB", [("English", "en", ["google", "chat_gpt"], 21447018)]),
+    (2840, "United States", "US", [("English", "en", ["google", "chat_gpt"], 98120554),
+                                   ("Spanish", "es", ["google", "chat_gpt"], 6012388)]),
 ]
+CHATGPT = {(code, lc) for code, _, _, langs in MARKETS for _, lc, plats, _ in langs if "chat_gpt" in plats}
+
+
+def _has_chatgpt(task: dict) -> bool:
+    return (task.get("location_code", 2840), task.get("language_code", "en")) in CHATGPT
+
 
 SAMPLE_BRAND = "Tallyboard"
 SAMPLE_DOMAIN = "tallyboard.com"
@@ -175,13 +194,12 @@ def _envelope(path: str, task: dict | None, result: list, rows: int) -> dict:
 
 def _locations() -> dict:
     items = []
-    for code, name, iso, langs, platforms in MARKETS:
+    for code, name, iso, langs in MARKETS:
         items.append({
             "location_code": code, "location_name": name, "country_iso_code": iso, "location_type": "Country",
             "available_languages": [
-                {"language_name": ln, "language_code": lc,
-                 "available_platforms": platforms if lc == "en" or code != 2840 else ["google"]}
-                for ln, lc in langs
+                {"language_name": ln, "language_code": lc, "available_platforms": plats, "responses_count": n}
+                for ln, lc, plats, n in langs
             ],
         })
     env = _envelope("ai_optimization/llm_mentions/locations_and_languages", None, items, 0)
@@ -240,7 +258,7 @@ def _keyword_search(task: dict, keyword: str) -> dict:
     rows = []
     for i, (q, who, linked, share) in enumerate(KW_TEMPLATES):
         for p in ("google", "chat_gpt"):
-            if (platform and p != platform) or (p == "chat_gpt" and (loc != 2840 or i % 3)):
+            if (platform and p != platform) or (p == "chat_gpt" and (not _has_chatgpt(task) or i % 3)):
                 continue
             # Vary who is named per keyword so each keyword looks different.
             if (_h(keyword + q) % 3 == 0) and "B" in who:
@@ -262,7 +280,9 @@ def _keyword_search(task: dict, keyword: str) -> dict:
                 "search_results": None,
                 "brand_entities": [{"position": j + 1, "title": n} for j, n in enumerate(names)] if p == "chat_gpt" and names else None,
                 "fan_out_queries": None, "ai_search_volume": v, "monthly_searches": _months(v, 1.1, question),
-                "first_response_at": "2025-10-01 08:00:00 +00:00", "last_response_at": "2026-11-28 10:00:00 +00:00",
+                # Spread the dates so the Last seen column and the Seen in filter have something to show.
+                "first_response_at": (date(2025, 9, 1) + timedelta(days=_h("f" + question + p) % 240)).isoformat() + " 08:00:00 +00:00",
+                "last_response_at": (date(2026, 12, 12) - timedelta(days=_h("l" + question + p) % 190)).isoformat() + " 10:00:00 +00:00",
             })
     rows = [r for r in rows if _passes(r, task.get("filters"))]
     rows.sort(key=lambda r: r["ai_search_volume"], reverse=True)
@@ -283,7 +303,7 @@ def _search(task: dict) -> dict:
     for i, (p, q, a, src, brands, vol, trend, last) in enumerate(SAMPLES):
         if platform and p != platform:
             continue
-        if p == "chat_gpt" and loc != 2840:
+        if p == "chat_gpt" and not _has_chatgpt(task):
             continue
         scale = 1.0 if loc == 2840 else 0.18 + (_h(str(loc)) % 20) / 100
         v = max(10, round(vol * scale))
